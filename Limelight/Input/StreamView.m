@@ -7,6 +7,7 @@
 //
 
 #import "StreamView.h"
+#import <AVFoundation/AVFoundation.h>
 #include <Limelight.h>
 #import "DataManager.h"
 #import "ControllerSupport.h"
@@ -25,6 +26,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     NSMutableSet* keysDown;
     
     float streamAspectRatio;
+    CGSize lastLayoutSize;
     
     // iOS 13.4 mouse support
     NSInteger lastMouseButtonMask;
@@ -174,6 +176,33 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     else {
         return [onScreenControls getLevel];
     }
+}
+
+// The view can change size mid-stream (e.g. folding or unfolding iPhone Duo).
+// Re-fit the video layer the same way VideoDecoderRenderer does at creation,
+// and move the on-screen controls into the new area.
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    
+    if (CGSizeEqualToSize(self.bounds.size, lastLayoutSize)) {
+        return;
+    }
+    lastLayoutSize = self.bounds.size;
+    
+    CGSize videoSize = [self getVideoAreaSize];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (CALayer* layer in self.layer.sublayers) {
+        if ([layer isKindOfClass:[AVSampleBufferDisplayLayer class]]) {
+            layer.position = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+            layer.bounds = CGRectMake(0, 0, videoSize.width, videoSize.height);
+        }
+    }
+    [CATransaction commit];
+    
+#if !TARGET_OS_TV
+    [onScreenControls relayout];
+#endif
 }
 
 - (CGSize) getVideoAreaSize {
