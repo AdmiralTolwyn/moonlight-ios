@@ -10,8 +10,9 @@
 /// Debug builds only: shows one SwiftUI screen with sample data, so it can be
 /// seen in the simulator without a PC. Launch with the argument pair
 /// `-MoonlightUIPreview <Screen>`, where Screen is `Pairing` or `Connecting`.
-/// Swift has no DEBUG condition in this project, so the hook lives in
-/// Objective-C, where the DEBUG macro compiles it out of Release builds.
+/// The DEBUG macro compiles it out of Release builds. It is Objective-C
+/// because Swift had no DEBUG condition when it was written; Swift code can
+/// now use `#if DEBUG` as well.
 @interface ScreenPreview : NSObject
 
 /// Presents the requested screen in its own window over `scene`, once per
