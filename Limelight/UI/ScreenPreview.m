@@ -12,6 +12,7 @@
 #import "OnScreenControls.h"
 #import "TemporaryHost.h"
 #import "TemporaryApp.h"
+#import "SettingsController.h"
 #import "Moonlight-Swift.h"
 
 // Launch arguments of the form "-Key Value" land in NSUserDefaults' argument
@@ -57,6 +58,9 @@ static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
 // The list holds its delegate weakly
 static ComputersPreviewDelegate* computersPreviewDelegate;
 
+// Settings hold their controller weakly
+static SettingsController* settingsPreviewController;
+
 @implementation ScreenPreview
 
 + (void)presentIfRequestedInScene:(UIWindowScene*)scene {
@@ -68,7 +72,7 @@ static ComputersPreviewDelegate* computersPreviewDelegate;
     }
     presented = YES;
     
-    UIViewController* preview = [self viewControllerForScreen:screen];
+    UIViewController* preview = [self viewControllerForScreen:screen scene:scene];
     if (preview == nil) {
         Log(LOG_W, @"Unknown screen preview: %@", screen);
         return;
@@ -90,8 +94,9 @@ static ComputersPreviewDelegate* computersPreviewDelegate;
     previewWindow = nil;
 }
 
-// One case per SwiftUI screen, each with sample data.
-+ (UIViewController*)viewControllerForScreen:(NSString*)screen {
+// One case per SwiftUI screen, each with sample data. scene is the app's,
+// which the preview window will join.
++ (UIViewController*)viewControllerForScreen:(NSString*)screen scene:(UIWindowScene*)scene {
     if ([screen isEqualToString:@"Pairing"]) {
         return [MoonlightUI pairingViewControllerWithHostName:@"LIVING-ROOM"
                                                           pin:@"4817"
@@ -150,6 +155,18 @@ static ComputersPreviewDelegate* computersPreviewDelegate;
     }
     if ([screen isEqualToString:@"Hosts"] || [screen isEqualToString:@"HostsWake"] || [screen isEqualToString:@"HostsEmpty"]) {
         return [self computersPreviewForScreen:screen];
+    }
+    if ([screen isEqualToString:@"Settings"] || [screen isEqualToString:@"BlackBars"]) {
+        // The real screen with this device's saved settings and display, not
+        // sample data. Done saves them, as it does in the app.
+        settingsPreviewController = [[SettingsController alloc] initWithWindow:scene.windows.firstObject onDone:^{
+            settingsPreviewController = nil;
+            [ScreenPreview closePreview];
+        }];
+        if ([screen isEqualToString:@"BlackBars"]) {
+            [settingsPreviewController showBlackBarsHelp];
+        }
+        return settingsPreviewController.viewController;
     }
     return nil;
 }

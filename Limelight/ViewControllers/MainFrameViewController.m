@@ -28,7 +28,7 @@
 #import "ConnectionHelper.h"
 
 #if !TARGET_OS_TV
-#import "SettingsViewController.h"
+#import "SettingsController.h"
 #import "Moonlight-Swift.h"
 #if DEBUG
 #import "ScreenPreview.h"
@@ -108,7 +108,6 @@ static const NSTimeInterval kComputersRefreshInterval = 2.0;
     // The host list (UIComputerView tiles); the Computers list replaces it on iOS
     UIScrollView* hostScrollView;
 #endif
-    FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
     bool _background;
@@ -135,6 +134,8 @@ static const NSTimeInterval kComputersRefreshInterval = 2.0;
     UIBarButtonItem* _settingsItem;
     UIBarButtonItem* _addItem;
     UIBarButtonItem* _backItem;
+    // Settings while they are open
+    SettingsController* _settingsController;
 #endif
 #if DEBUG && !TARGET_OS_TV
     // The real-screen hook shows sample hosts in place of the saved ones
@@ -956,19 +957,11 @@ static NSMutableSet* hostList;
     }];
 }
 
-// Runs before any app action: stops fetching box art and closes the settings
-// panel, which saves the settings that prepareToStreamApp: then reads.
+// Runs before any app action: stops fetching box art. Settings cover the
+// screen while they are open, and save before they close, so no app action
+// can start with unsaved settings.
 - (void)prepareForAppAction {
     [_appManager stopRetrieving];
-    
-#if !TARGET_OS_TV
-    if (currentPosition != FrontViewPositionLeft) {
-        // This must not be animated because we need the position
-        // to change (and notify our callback to save settings data)
-        // before we call prepareToStreamApp.
-        [[self revealViewController] revealToggleAnimated:NO];
-    }
-#endif
 }
 
 // The app menu's Launch, Resume and Resume Running App action: resumes
@@ -1630,15 +1623,26 @@ static NSMutableSet* hostList;
     }
 }
 
-- (void)revealController:(SWRevealViewController *)revealController didMoveToPosition:(FrontViewPosition)position {
-    // If we moved back to the center position, we should save the settings
-    if (position == FrontViewPositionLeft) {
-        [(SettingsViewController*)[revealController rearViewController] saveSettings];
-        // The stream resolution the library shows may have changed with them
-        [self updateAppLibraryStreamMode];
+#pragma mark - Settings
+
+// The Settings item: Settings full screen, saved on Done
+- (void)showSettings {
+    // Nothing else can be on top: a presentation would fail and leave the
+    // controller held
+    if (_settingsController != nil || self.presentedViewController != nil) {
+        return;
     }
-    
-    currentPosition = position;
+    __weak MainFrameViewController* weakSelf = self;
+    _settingsController = [[SettingsController alloc] initWithWindow:self.view.window onDone:^{
+        MainFrameViewController* strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+        strongSelf->_settingsController = nil;
+        // The stream resolution the library shows may have changed with them
+        [strongSelf updateAppLibraryStreamMode];
+    }];
+    [self presentViewController:_settingsController.viewController animated:YES completion:nil];
 }
 #endif
 
@@ -1724,25 +1728,14 @@ static NSMutableSet* hostList;
     [super viewDidLoad];
         
 #if !TARGET_OS_TV
-    // Set the side bar button action. When it's tapped, it'll show the sidebar.
-    [_settingsButton setTarget:self.revealViewController];
-    [_settingsButton setAction:@selector(revealToggle:)];
+    [_settingsButton setTarget:self];
+    [_settingsButton setAction:@selector(showSettings)];
     
     // Add, Settings and the way back to the computers; disableUpButton puts
     // the Computers list's items on the bar
     [self setUpNavigationItems];
     [self disableUpButton];
     
-    // Set the gesture
-    [self.view addGestureRecognizer:self.revealViewController.panGestureRecognizer];
-    
-    // Get callbacks associated with the viewController
-    [self.revealViewController setDelegate:self];
-    
-    // Disable bounce-back on reveal VC otherwise the settings will snap closed
-    // if the user drags all the way off the screen opposite the settings pane.
-    self.revealViewController.bounceBackOnOverdraw = NO;
-
     // The storyboards draw the bar light grey; the SwiftUI screens below it are
     // dark, as is the bar in the mockups
     [MoonlightUI styleNavigationBar:self.navigationController.navigationBar];
@@ -1768,9 +1761,6 @@ static NSMutableSet* hostList;
 #endif
     
     _loadingFrame = [self.storyboard instantiateViewControllerWithIdentifier:@"loadingFrame"];
-    
-    // Set the current position to the center
-    currentPosition = FrontViewPositionLeft;
     
     // Set up crypto
     [CryptoManager generateKeyPairUsingSSL];

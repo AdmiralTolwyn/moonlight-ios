@@ -118,6 +118,27 @@ enum Theme {
     /// which is the pairing sheet's PIN well; the two roles may diverge.
     static let screenBackground = Color.black
 
+    /// Square behind the Controls and touch icon in Settings. Same value as
+    /// `switchOnTrack`, as in the mockups; the two roles may diverge.
+    static let controlsIconBackground = Color(rgb: 0x248A3D)
+
+    /// Square behind the Audio icon in Settings.
+    static let audioIconBackground = Color(rgb: 0xC93400)
+
+    /// Square behind the About and help icon in Settings.
+    static let aboutIconBackground = Color(rgb: 0x48484A)
+
+    /// The chosen segment of a segmented control, such as Settings' frame
+    /// rate. Same value as `outline`; the two roles may diverge.
+    static let selectedSegment = Color(rgb: 0x636366)
+
+    /// The black bars help's drawing of a desktop: its background, two
+    /// windows and the taskbar.
+    static let diagramDesktop = Color(rgb: 0x2B3647)
+    static let diagramWindow = Color(rgb: 0x3E4D68)
+    static let diagramSecondWindow = Color(rgb: 0x46577A)
+    static let diagramTaskbar = Color(rgb: 0x1A2130)
+
     /// Smallest tappable height and width, from the Human Interface Guidelines.
     static let minimumTapTarget: CGFloat = 44
 
@@ -127,6 +148,13 @@ enum Theme {
     /// Below this available height a screen uses its two-column layout, so it
     /// fits the iPhone Duo outer display (466 pt) without scrolling.
     static let compactHeightThreshold: CGFloat = 500
+
+    /// Below this available width Settings shows its sections as a list that
+    /// opens one page at a time, as on the iPhone Duo outer display (594 pt
+    /// beside the system strip), instead of a sidebar beside the page: the
+    /// 252 pt sidebar plus 480 pt, the narrowest page whose rows keep the
+    /// mockup's 210 pt frame rate control beside its label.
+    static let settingsSidebarMinimumWidth: CGFloat = 732
 }
 
 private extension Color {

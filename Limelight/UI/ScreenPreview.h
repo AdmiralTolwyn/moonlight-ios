@@ -13,8 +13,10 @@
 /// `StreamMenu`, `StreamMenuQuit` (the stream menu asking to confirm Quit),
 /// `Apps` (the app library), `AppsHidden` (the app library showing hidden
 /// apps), `Hosts` (the Computers list with the mockup's four hosts),
-/// `HostsWake` (its wake-sent, MAC-unknown and checking cards) or
-/// `HostsEmpty` (no hosts yet).
+/// `HostsWake` (its wake-sent, MAC-unknown and checking cards),
+/// `HostsEmpty` (no hosts yet), `Settings` or `BlackBars` (Settings with the
+/// black bars help open). The two Settings screens show this device's real
+/// settings rather than sample data, and Done saves them.
 ///
 /// Two more screens are the real-screen hook: `RealHosts` (the computers)
 /// and `RealApps` (the app library of the first sample host). They run the

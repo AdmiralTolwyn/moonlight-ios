@@ -96,6 +96,20 @@ final class MoonlightUI: NSObject {
         hostingController(rootView: ComputersView(state: state, delegate: delegate))
     }
 
+    /// Settings, showing `state` and acting through `delegate`.
+    ///
+    /// The caller presents the returned controller full screen and dismisses
+    /// it when `delegate` is told Done.
+    ///
+    /// - Parameter delegate: Held weakly; it is expected to own the controller.
+    @objc(settingsViewControllerWithState:delegate:)
+    static func settingsViewController(state: SettingsState,
+                                       delegate: SettingsDelegate) -> UIViewController {
+        let controller = hostingController(rootView: SettingsView(state: state, delegate: delegate))
+        controller.modalPresentationStyle = .fullScreen
+        return controller
+    }
+
     /// Gives `navigationBar` the look of the redesigned screens below it: an
     /// opaque bar in `Theme.screenBackground` with a white title and items,
     /// where the storyboards draw it light grey. Also sets `barTintColor`,
