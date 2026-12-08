@@ -90,7 +90,6 @@ static const NSTimeInterval kAppLibraryRefreshInterval = 1.0;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
     bool _background;
-    BOOL _largeAppTiles;
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
 #else
@@ -909,7 +908,7 @@ static NSMutableSet* hostList;
     // Don't call updateAppsForHost because that will nuke this
     // app immediately if we're not showing hidden apps.
 #if !TARGET_OS_TV
-    // The UIKit tile picked the change up itself; the library is told.
+    // UIAppView picks the change up itself on tvOS; the library is told.
     [self updateAppLibraryTileForApp:app];
 #endif
 }
@@ -1308,38 +1307,12 @@ static NSMutableSet* hostList;
     }
 
 #if !TARGET_OS_TV
-    // The app tiles are scaled when their cells are configured, so reload them
-    // if a display change means we now need a different tile size.
-    BOOL largeAppTiles = [self shouldUseLargeAppTiles];
-    if (largeAppTiles != _largeAppTiles) {
-        _largeAppTiles = largeAppTiles;
-        [self.collectionView reloadData];
-    }
-    
     // The display, and so a match-display resolution, can change with the size
     if (!CGSizeEqualToSize(_appLibraryStreamModeSize, self.view.bounds.size)) {
         [self updateAppLibraryStreamMode];
     }
 #endif
 }
-
-#if !TARGET_OS_TV
-- (BOOL)shouldUseLargeAppTiles {
-    // Use iPad-sized tiles on displays that are regular-sized in both dimensions, like
-    // the inner display of iPhone Duo, rather than phone-sized tiles.
-    return self.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular &&
-        self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassRegular;
-}
-
-- (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)collectionViewLayout sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
-    CGSize itemSize = ((UICollectionViewFlowLayout*)collectionViewLayout).itemSize;
-    if ([self shouldUseLargeAppTiles] && itemSize.width < 150) {
-        // Same size as the iPad storyboard's tiles and our app views
-        return CGSizeMake(150, 200);
-    }
-    return itemSize;
-}
-#endif
 
 - (void)viewDidLoad
 {
@@ -1795,6 +1768,7 @@ static NSMutableSet* hostList;
 }
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    // Only tvOS has app cells; the app library shows the apps on iOS
     UICollectionViewCell* cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"AppCell" forIndexPath:indexPath];
     
     TemporaryApp* app = _sortedAppList[indexPath.row];
@@ -1816,12 +1790,6 @@ static NSMutableSet* hostList;
     cell.layer.shadowColor = [UIColor blackColor].CGColor;
     cell.layer.shadowOffset = CGSizeMake(1.0f, 5.0f);
     cell.layer.shadowPath = shadowPath.CGPath;
-    
-#if !TARGET_OS_TV
-    cell.layer.borderWidth = 1;
-    cell.layer.borderColor = [[UIColor colorWithRed:0 green:0 blue:0 alpha:0.3f] CGColor];
-    cell.exclusiveTouch = YES;
-#endif
 
     return cell;
 }
