@@ -1743,9 +1743,13 @@ static NSMutableSet* hostList;
     // if the user drags all the way off the screen opposite the settings pane.
     self.revealViewController.bounceBackOnOverdraw = NO;
 
+    // The storyboards draw the bar light grey; the SwiftUI screens below it are
+    // dark, as is the bar in the mockups
+    [MoonlightUI styleNavigationBar:self.navigationController.navigationBar];
+    
     // The navigation bar can sit below a reserved area at the top of the screen even
     // with the status bar hidden (like on iPhone Duo), so fill that area with the bar
-    // color instead of leaving a black band above the bar.
+    // color instead of leaving a band of another color above the bar.
     self.navigationController.view.backgroundColor = self.navigationController.navigationBar.barTintColor;
 #else
     // The settings button will direct the user into the Settings app on tvOS

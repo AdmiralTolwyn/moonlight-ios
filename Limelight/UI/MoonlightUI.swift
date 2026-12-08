@@ -96,6 +96,27 @@ final class MoonlightUI: NSObject {
         hostingController(rootView: ComputersView(state: state, delegate: delegate))
     }
 
+    /// Gives `navigationBar` the look of the redesigned screens below it: an
+    /// opaque bar in `Theme.screenBackground` with a white title and items,
+    /// where the storyboards draw it light grey. Also sets `barTintColor`,
+    /// which MainFrameViewController reads to fill the area above the bar.
+    @objc(styleNavigationBar:)
+    static func styleNavigationBar(_ navigationBar: UINavigationBar) {
+        let background = UIColor(Theme.screenBackground)
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = background
+        appearance.titleTextAttributes = [.foregroundColor: UIColor(Theme.label)]
+        navigationBar.standardAppearance = appearance
+        navigationBar.scrollEdgeAppearance = appearance
+        navigationBar.compactAppearance = appearance
+        navigationBar.compactScrollEdgeAppearance = appearance
+        navigationBar.barStyle = .black
+        navigationBar.isTranslucent = false
+        navigationBar.barTintColor = background
+        navigationBar.tintColor = UIColor(Theme.label)
+    }
+
     /// Hosts `rootView` as a sheet that draws its own scrim over the screen
     /// that presents it.
     private static func sheetController<Content: View>(rootView: Content) -> UIHostingController<Content> {

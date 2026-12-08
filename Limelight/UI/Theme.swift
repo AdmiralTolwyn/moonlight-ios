@@ -113,6 +113,11 @@ enum Theme {
     /// Dashed outline of an add row.
     static let outline = Color(rgb: 0x636366)
 
+    /// Behind the full-screen screens (Computers, app library) and their
+    /// navigation bar, as in the mockups. Same value as `insetBackground`,
+    /// which is the pairing sheet's PIN well; the two roles may diverge.
+    static let screenBackground = Color.black
+
     /// Smallest tappable height and width, from the Human Interface Guidelines.
     static let minimumTapTarget: CGFloat = 44
 

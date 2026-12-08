@@ -187,7 +187,7 @@ struct ComputersView: View {
                 cardFrames.frames.merge(frames) { $1 }
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Theme.screenBackground.ignoresSafeArea())
         .tint(Theme.accent)
     }
 

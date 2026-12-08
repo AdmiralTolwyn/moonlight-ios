@@ -162,7 +162,7 @@ struct AppLibraryView: View {
             .padding(.trailing, metrics.trailingPadding)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Theme.screenBackground.ignoresSafeArea())
         .tint(Theme.accent)
     }
 

@@ -197,19 +197,13 @@ static ComputersPreviewDelegate* computersPreviewDelegate;
     return [self previewNavigationControllerWithRoot:computers];
 }
 
-// A navigation controller with an opaque bar like MainFrameViewController's
-// (barStyle black, not translucent). The preview window lies over the app's
-// own window, which must not show through the bar or around the screen.
+// A navigation controller with MainFrameViewController's bar. The preview
+// window lies over the app's own window, which must not show through the bar
+// or around the screen.
 + (UINavigationController*)previewNavigationControllerWithRoot:(UIViewController*)root {
     UINavigationController* navigation = [[UINavigationController alloc] initWithRootViewController:root];
-    UINavigationBarAppearance* barAppearance = [[UINavigationBarAppearance alloc] init];
-    [barAppearance configureWithOpaqueBackground];
-    navigation.navigationBar.standardAppearance = barAppearance;
-    navigation.navigationBar.scrollEdgeAppearance = barAppearance;
-    navigation.navigationBar.compactAppearance = barAppearance;
-    navigation.navigationBar.barStyle = UIBarStyleBlack;
-    navigation.navigationBar.translucent = NO;
-    navigation.view.backgroundColor = [UIColor blackColor];
+    [MoonlightUI styleNavigationBar:navigation.navigationBar];
+    navigation.view.backgroundColor = navigation.navigationBar.barTintColor;
     navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     navigation.modalPresentationStyle = UIModalPresentationFullScreen;
     return navigation;
