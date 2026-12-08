@@ -22,5 +22,7 @@
 - (void) retrieveAssetsFromHost:(TemporaryHost*)host;
 - (void) stopRetrieving;
 + (NSString*) boxArtPathForApp:(TemporaryApp*)app;
+// Whether image is the blank picture GameStream sends for an app without box art
++ (BOOL) isPlaceholderBoxArt:(UIImage*)image;
 
 @end

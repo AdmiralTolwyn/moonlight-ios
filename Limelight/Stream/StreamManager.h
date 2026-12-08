@@ -17,4 +17,8 @@
 
 - (NSString*) getStatsOverlayText;
 
+// Name of the negotiated video codec. Valid only once the video stream has
+// started; nil before the connection exists.
+- (NSString*) getActiveCodecName;
+
 @end

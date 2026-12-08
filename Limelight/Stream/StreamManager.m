@@ -82,7 +82,9 @@
     
     // resumeApp and launchApp handle calling launchFailed
     NSString* sessionUrl;
-    if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
+    BOOL appRunning = [serverState hasSuffix:@"_SERVER_BUSY"];
+    [_callbacks launchStarting:appRunning];
+    if (appRunning) {
         // App already running, resume it
         if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;
@@ -109,6 +111,10 @@
 - (void) stopStream
 {
     [_connection terminate];
+}
+
+- (NSString*) getActiveCodecName {
+    return _connection != nil ? [_connection getActiveCodecName] : nil;
 }
 
 - (BOOL) launchApp:(HttpManager*)hMan receiveSessionUrl:(NSString**)sessionUrl {

@@ -100,6 +100,7 @@
 		400408EC36F65BEE7B43B695 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666FE7624F2790B29923DB82 /* Theme.swift */; };
 		DE4F3D39765DD00595D2577E /* MoonlightUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7F5D1D097245ABF1BFDB20C /* MoonlightUI.swift */; };
 		85B7D13FBF82F5EC421F0D2A /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93106BAA6C79AD81B5A2842E /* PairingView.swift */; };
+		B4288F805FFB987EDDE23295 /* ConnectingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3A61ED149509E5A68AD34E /* ConnectingView.swift */; };
 		E5619A822513702586EAE80F /* ScreenPreview.m in Sources */ = {isa = PBXBuildFile; fileRef = 1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */; };
 		FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = FB290D0519B2C406004C83CF /* Limelight.xcdatamodeld */; };
 		FB290D0919B2C406004C83CF /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FB290D0819B2C406004C83CF /* Images.xcassets */; };
@@ -249,6 +250,7 @@
 		666FE7624F2790B29923DB82 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		B7F5D1D097245ABF1BFDB20C /* MoonlightUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlightUI.swift; sourceTree = "<group>"; };
 		93106BAA6C79AD81B5A2842E /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
+		2F3A61ED149509E5A68AD34E /* ConnectingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectingView.swift; sourceTree = "<group>"; };
 		955C7F54D7572CED402D3630 /* ScreenPreview.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ScreenPreview.h; sourceTree = "<group>"; };
 		1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ScreenPreview.m; sourceTree = "<group>"; };
 		FB290D0619B2C406004C83CF /* Limelight.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = Limelight.xcdatamodel; sourceTree = "<group>"; };
@@ -604,6 +606,7 @@
 				666FE7624F2790B29923DB82 /* Theme.swift */,
 				B7F5D1D097245ABF1BFDB20C /* MoonlightUI.swift */,
 				93106BAA6C79AD81B5A2842E /* PairingView.swift */,
+				2F3A61ED149509E5A68AD34E /* ConnectingView.swift */,
 				955C7F54D7572CED402D3630 /* ScreenPreview.h */,
 				1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */,
 			);
@@ -922,6 +925,7 @@
 				400408EC36F65BEE7B43B695 /* Theme.swift in Sources */,
 				DE4F3D39765DD00595D2577E /* MoonlightUI.swift in Sources */,
 				85B7D13FBF82F5EC421F0D2A /* PairingView.swift in Sources */,
+				B4288F805FFB987EDDE23295 /* ConnectingView.swift in Sources */,
 				E5619A822513702586EAE80F /* ScreenPreview.m in Sources */,
 				FB9AFD401A7E127D00872C98 /* AppListResponse.m in Sources */,
 				FB89463419F646E200339C8A /* Utils.m in Sources */,

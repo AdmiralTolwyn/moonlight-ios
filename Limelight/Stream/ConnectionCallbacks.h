@@ -10,6 +10,9 @@
 
 - (void) connectionStarted;
 - (void) connectionTerminated:(int)errorCode;
+// The host answered and this device is paired with it. The request that
+// launches the app, or resumes it when the host already runs it, follows.
+- (void) launchStarting:(BOOL)resuming;
 - (void) stageStarting:(const char*)stageName;
 - (void) stageComplete:(const char*)stageName;
 - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags;

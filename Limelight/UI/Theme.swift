@@ -36,11 +36,36 @@ enum Theme {
     /// Status text.
     static let secondaryLabel = Color(rgb: 0xAEAEB2)
 
+    /// Details under a screen title, such as the host and stream format.
+    static let detailLabel = Color(rgb: 0x98989F)
+
+    /// Steps not reached yet, and the ring that marks them.
+    static let pendingLabel = Color(rgb: 0x8E8E93)
+
+    /// Text in a tip callout.
+    static let calloutLabel = Color(rgb: 0xD1D1D6)
+
+    /// Mark of a finished step.
+    static let success = Color(rgb: 0x30D158)
+
+    /// Circle behind the mark of a finished step.
+    static let successBackground = Color(rgb: 0x0F3A1E)
+
+    /// Tile shown in place of box art that is not cached on this device.
+    static let artPlaceholder = Color(rgb: 0x23324A)
+
+    /// App name on the box art placeholder tile.
+    static let artPlaceholderLabel = Color(rgb: 0xCFE0FF)
+
     /// Smallest tappable height and width, from the Human Interface Guidelines.
     static let minimumTapTarget: CGFloat = 44
 
     /// Corner radius of an inset panel.
     static let insetCornerRadius: CGFloat = 16
+
+    /// Below this available height a screen uses its two-column layout, so it
+    /// fits the iPhone Duo outer display (466 pt) without scrolling.
+    static let compactHeightThreshold: CGFloat = 500
 }
 
 private extension Color {

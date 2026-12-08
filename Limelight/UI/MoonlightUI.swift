@@ -44,13 +44,34 @@ final class MoonlightUI: NSObject {
         return controller
     }
 
+    /// The connecting screen, showing `state`.
+    ///
+    /// The caller adds the returned controller as a child that covers its
+    /// stream view, and removes it once the stream is running. It is not
+    /// presented: a child leaves the caller's gesture recognisers (such as
+    /// the left-edge swipe) working, and goes away without a dismissal.
+    ///
+    /// - Parameter onCancel: Runs when Cancel is tapped.
+    @objc(connectingViewControllerWithState:onCancel:)
+    static func connectingViewController(state: ConnectingState,
+                                         onCancel: @escaping () -> Void) -> UIViewController {
+        hostingController(rootView: ConnectingView(state: state, onCancel: onCancel))
+    }
+
     /// Hosts `rootView` as a sheet that draws its own scrim over the screen
     /// that presents it.
     private static func sheetController<Content: View>(rootView: Content) -> UIHostingController<Content> {
-        let controller = UIHostingController(rootView: rootView)
-        controller.view.backgroundColor = .clear
+        let controller = hostingController(rootView: rootView)
         controller.modalPresentationStyle = .overFullScreen
         controller.modalTransitionStyle = .crossDissolve
+        return controller
+    }
+
+    /// Hosts `rootView` in a transparent, dark-style controller. The SwiftUI
+    /// view draws any background it needs.
+    private static func hostingController<Content: View>(rootView: Content) -> UIHostingController<Content> {
+        let controller = UIHostingController(rootView: rootView)
+        controller.view.backgroundColor = .clear
         // The mockups are dark only.
         controller.overrideUserInterfaceStyle = .dark
         return controller

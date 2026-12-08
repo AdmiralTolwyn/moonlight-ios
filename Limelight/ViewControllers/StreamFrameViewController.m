@@ -40,9 +40,15 @@
     UITapGestureRecognizer *_menuDoubleTapGestureRecognizer;
     UITapGestureRecognizer *_playPauseTapGestureRecognizer;
     UITextView *_overlayView;
+#if TARGET_OS_TV
     UILabel *_stageLabel;
     UILabel *_tipLabel;
     UIActivityIndicatorView *_spinner;
+#else
+    // The connecting screen, from viewDidLoad until the stream starts
+    ConnectingState *_connectingState;
+    UIViewController *_connectingController;
+#endif
     StreamView *_streamView;
     UIScrollView *_scrollView;
     BOOL _userIsInteracting;
@@ -85,6 +91,7 @@
     
     _settings = [[[DataManager alloc] init] getSettings];
     
+#if TARGET_OS_TV
     _stageLabel = [[UILabel alloc] init];
     [_stageLabel setUserInteractionEnabled:NO];
     [_stageLabel setText:[NSString stringWithFormat:@"Starting %@...", self.streamConfig.appName]];
@@ -95,14 +102,11 @@
     
     _spinner = [[UIActivityIndicatorView alloc] init];
     [_spinner setUserInteractionEnabled:NO];
-#if TARGET_OS_TV
     [_spinner setActivityIndicatorViewStyle:UIActivityIndicatorViewStyleWhiteLarge];
-#else
-    [_spinner setActivityIndicatorViewStyle:UIActivityIndicatorViewStyleWhite];
-#endif
     [_spinner sizeToFit];
     [_spinner startAnimating];
     _spinner.center = CGPointMake(self.view.frame.size.width / 2, self.view.frame.size.height / 2 - _stageLabel.frame.size.height - _spinner.frame.size.height);
+#endif
     
     _controllerSupport = [[ControllerSupport alloc] initWithConfig:self.streamConfig delegate:self];
     _inactivityTimer = nil;
@@ -137,19 +141,17 @@
     [self.view addGestureRecognizer:_exitSwipeRecognizer];
 #endif
     
+#if TARGET_OS_TV
     _tipLabel = [[UILabel alloc] init];
     [_tipLabel setUserInteractionEnabled:NO];
     
-#if TARGET_OS_TV
     [_tipLabel setText:@"Tip: Tap the Play/Pause button on the Apple TV Remote to disconnect from your PC"];
-#else
-    [_tipLabel setText:@"Tip: Swipe from the left edge to disconnect from your PC"];
-#endif
     
     [_tipLabel sizeToFit];
     _tipLabel.textColor = [UIColor whiteColor];
     _tipLabel.textAlignment = NSTextAlignmentCenter;
     _tipLabel.center = CGPointMake(self.view.frame.size.width / 2, self.view.frame.size.height * 0.9);
+#endif
     
     _streamMan = [[StreamManager alloc] initWithConfig:self.streamConfig
                                             renderView:_streamView
@@ -206,10 +208,85 @@
         [self.view addSubview:_streamView];
     }
     
+#if TARGET_OS_TV
     [self.view addSubview:_stageLabel];
     [self.view addSubview:_spinner];
     [self.view addSubview:_tipLabel];
+#else
+    [self showConnectingScreen];
+#endif
 }
+
+#if !TARGET_OS_TV
+// The connecting screen lists four steps. The connection reports its progress
+// through StreamManager (launchStarting:) and the moonlight-common-c stage
+// callbacks (stageStarting:), which map onto the steps like this:
+//
+//  1. Contacting / Found <host>: StreamManager's serverinfo request and the
+//     pairing check, from viewDidLoad until launchStarting:.
+//  2. Starting / Started <app> (Resuming / Resumed when the host already runs
+//     it): the launch or resume request, from launchStarting: until the first
+//     stage starts.
+//  3. Setting up video: STAGE_PLATFORM_INIT through STAGE_VIDEO_STREAM_START.
+//     The time goes into the RTSP handshake, which negotiates the video
+//     format, and into starting the video stream. The other stages in between
+//     (name resolution and the audio, control and input initialisation) are
+//     local and take milliseconds, so they get no step of their own.
+//  4. Starting audio and input: STAGE_AUDIO_STREAM_START and
+//     STAGE_INPUT_STREAM_START, until connectionStarted removes the screen.
+static ConnectingStep connectingStepForStage(const char* stageName) {
+    // The callbacks pass LiGetStageName()'s string; look its number up through
+    // the same function rather than restating the names here
+    for (int stage = STAGE_PLATFORM_INIT; stage < STAGE_MAX; stage++) {
+        if (strcmp(stageName, LiGetStageName(stage)) == 0) {
+            return stage >= STAGE_AUDIO_STREAM_START ? ConnectingStepStartingAudioAndInput : ConnectingStepSettingUpVideo;
+        }
+    }
+    
+    // Any stage at all means the app was launched
+    return ConnectingStepSettingUpVideo;
+}
+
+- (void)showConnectingScreen {
+    _connectingState = [[ConnectingState alloc] initWithAppName:self.streamConfig.appName
+                                                       hostName:self.hostName ?: self.streamConfig.host
+                                                         boxArt:self.boxArt
+                                                          width:self.streamConfig.width
+                                                         height:self.streamConfig.height
+                                                      frameRate:self.streamConfig.frameRate
+                                                       resuming:self.resumingApp];
+    
+    __weak StreamFrameViewController* weakSelf = self;
+    _connectingController = [MoonlightUI connectingViewControllerWithState:_connectingState onCancel:^{
+        // Leave the same way as the left-edge swipe does
+        [weakSelf returnToMainFrame];
+    }];
+    
+    // Embedded rather than presented, so the left-edge swipe keeps working
+    // while it is shown. It is on top of the stream view, so it gets the
+    // touches until the stream starts.
+    [self addChildViewController:_connectingController];
+    _connectingController.view.frame = self.view.bounds;
+    _connectingController.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:_connectingController.view];
+    [_connectingController didMoveToParentViewController:self];
+}
+
+- (void)removeConnectingScreen {
+    [_connectingController willMoveToParentViewController:nil];
+    [_connectingController.view removeFromSuperview];
+    [_connectingController removeFromParentViewController];
+    _connectingController = nil;
+    _connectingState = nil;
+}
+
+- (void)advanceConnectingScreenToStep:(ConnectingStep)step {
+    // Progress only moves forward, whatever order callbacks arrive in
+    if (step > _connectingState.step) {
+        _connectingState.step = step;
+    }
+}
+#endif
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
@@ -230,9 +307,11 @@
         _streamView.frame = bounds;
     }
 
+#if TARGET_OS_TV
     _stageLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
     _spinner.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2 - _stageLabel.frame.size.height - _spinner.frame.size.height);
     _tipLabel.center = CGPointMake(bounds.size.width / 2, bounds.size.height * 0.9);
+#endif
     if (_overlayView != nil) {
         _overlayView.center = CGPointMake(bounds.size.width / 2, _overlayView.frame.size.height / 2);
     }
@@ -397,10 +476,16 @@
 - (void) connectionStarted {
     Log(LOG_I, @"Connection started");
     dispatch_async(dispatch_get_main_queue(), ^{
+#if TARGET_OS_TV
         // Leave the spinner spinning until it's obscured by
         // the first frame of video.
         self->_stageLabel.hidden = YES;
         self->_tipLabel.hidden = YES;
+#else
+        // Take the connecting screen away, so it stops taking touches
+        // meant for the stream
+        [self removeConnectingScreen];
+#endif
         
         [self->_streamView showOnScreenControls];
         
@@ -499,6 +584,7 @@
 
 - (void) stageStarting:(const char*)stageName {
     Log(LOG_I, @"Starting %s", stageName);
+#if TARGET_OS_TV
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString* lowerCase = [NSString stringWithFormat:@"%s in progress...", stageName];
         NSString* titleCase = [[[lowerCase substringToIndex:1] uppercaseString] stringByAppendingString:[lowerCase substringFromIndex:1]];
@@ -506,9 +592,37 @@
         [self->_stageLabel sizeToFit];
         self->_stageLabel.center = CGPointMake(self.view.frame.size.width / 2, self->_stageLabel.center.y);
     });
+#else
+    ConnectingStep step = connectingStepForStage(stageName);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self advanceConnectingScreenToStep:step];
+    });
+#endif
 }
 
 - (void) stageComplete:(const char*)stageName {
+#if !TARGET_OS_TV
+    // The decoder is set up with the negotiated format as the video stream
+    // starts, so this is the first point where the codec is known
+    if (strcmp(stageName, LiGetStageName(STAGE_VIDEO_STREAM_START)) == 0) {
+        NSString* codec = [_streamMan getActiveCodecName];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_connectingState.codec = codec;
+        });
+    }
+#endif
+}
+
+- (void) launchStarting:(BOOL)resuming {
+    Log(LOG_I, @"%@ %@", resuming ? @"Resuming" : @"Launching", self.streamConfig.appName);
+#if !TARGET_OS_TV
+    dispatch_async(dispatch_get_main_queue(), ^{
+        // The host's own state decides between launch and resume, so it wins
+        // over what the app list showed
+        self->_connectingState.resuming = resuming;
+        [self advanceConnectingScreenToStep:ConnectingStepStartingApp];
+    });
+#endif
 }
 
 - (void) stageFailed:(const char*)stageName withError:(int)errorCode portTestFlags:(int)portTestFlags {
@@ -648,7 +762,9 @@
 }
 
 - (void) videoContentShown {
+#if TARGET_OS_TV
     [_spinner stopAnimating];
+#endif
     [self.view setBackgroundColor:[UIColor blackColor]];
 }
 

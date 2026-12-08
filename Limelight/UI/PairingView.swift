@@ -20,13 +20,9 @@ struct PairingView: View {
     let helpURL: URL?
     var onCancel: () -> Void
 
-    /// Below this available height the sheet uses two columns, so that it fits
-    /// the iPhone Duo outer display (466 pt) without scrolling.
-    private static let twoColumnHeightThreshold: CGFloat = 500
-
     var body: some View {
         GeometryReader { proxy in
-            let layout: Layout = proxy.size.height < Self.twoColumnHeightThreshold ? .twoColumn : .singleColumn
+            let layout: Layout = proxy.size.height < Theme.compactHeightThreshold ? .twoColumn : .singleColumn
             sheet(layout)
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }

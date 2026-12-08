@@ -50,6 +50,10 @@
     DiscoveryManager* _discMan;
     AppAssetManager* _appManager;
     StreamConfiguration* _streamConfig;
+#if !TARGET_OS_TV
+    // The app _streamConfig streams, for the connecting screen
+    TemporaryApp* _streamApp;
+#endif
     // The pairing UI: a SwiftUI sheet on iOS, an alert on tvOS
     UIViewController* _pairAlert;
     LoadingFrameViewController* _loadingFrame;
@@ -623,6 +627,9 @@ static NSMutableSet* hostList;
 
 - (void) prepareToStreamApp:(TemporaryApp *)app {
     _streamConfig = [[StreamConfiguration alloc] init];
+#if !TARGET_OS_TV
+    _streamApp = app;
+#endif
     _streamConfig.host = app.host.activeAddress;
     _streamConfig.httpsPort = app.host.httpsPort;
     _streamConfig.appID = app.id;
@@ -924,6 +931,14 @@ static NSMutableSet* hostList;
     if ([segue.destinationViewController isKindOfClass:[StreamFrameViewController class]]) {
         StreamFrameViewController* streamFrame = segue.destinationViewController;
         streamFrame.streamConfig = _streamConfig;
+#if !TARGET_OS_TV
+        streamFrame.hostName = _streamApp.host.name;
+        // The same test that puts the play overlay on the app's tile
+        streamFrame.resumingApp = [_streamApp.id isEqualToString:_streamApp.host.currentGame];
+        // Only box art already on this device; the connecting screen fetches nothing
+        UIImage* boxArt = [_boxArtCache objectForKey:_streamApp] ?: [MainFrameViewController loadBoxArtForCaching:_streamApp];
+        streamFrame.boxArt = [AppAssetManager isPlaceholderBoxArt:boxArt] ? nil : boxArt;
+#endif
     }
 }
 

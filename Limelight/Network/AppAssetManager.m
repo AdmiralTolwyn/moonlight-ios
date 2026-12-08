@@ -35,6 +35,13 @@ static const int MAX_REQUEST_COUNT = 4;
     return filePath;
 }
 
++ (BOOL) isPlaceholderBoxArt:(UIImage*)image {
+    // These image sizes might be the blank image received from GameStream.
+    // TODO: Improve no-app image detection
+    return (image.size.width == 130.f && image.size.height == 180.f) || // GFE 2.0
+           (image.size.width == 628.f && image.size.height == 888.f);   // GFE 3.0
+}
+
 - (id) initWithCallback:(id<AppAssetCallback>)callback {
     self = [super init];
     _callback = callback;

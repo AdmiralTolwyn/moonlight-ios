@@ -63,6 +63,27 @@ static UIWindow* previewWindow;
             [ScreenPreview closePreview];
         }];
     }
+    if ([screen isEqualToString:@"Connecting"]) {
+        // One step done and one in progress. No box art, so the placeholder
+        // tile shows. The codec is shown although a real connection only
+        // learns it later, so the longest details line gets laid out.
+        ConnectingState* state = [[ConnectingState alloc] initWithAppName:@"Desktop"
+                                                                 hostName:@"GAMING-PC"
+                                                                   boxArt:nil
+                                                                    width:2852
+                                                                   height:2006
+                                                                frameRate:60
+                                                                 resuming:NO];
+        state.step = ConnectingStepStartingApp;
+        state.codec = @"HEVC";
+        UIViewController* connecting = [MoonlightUI connectingViewControllerWithState:state onCancel:^{
+            [ScreenPreview closePreview];
+        }];
+        // The stream view controller embeds this screen; shown on its own it
+        // needs to cover the whole window the same way.
+        connecting.modalPresentationStyle = UIModalPresentationFullScreen;
+        return connecting;
+    }
     return nil;
 }
 
