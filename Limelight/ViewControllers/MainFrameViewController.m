@@ -520,7 +520,7 @@ static NSMutableSet* hostList;
 #if !TARGET_OS_TV
         if (host.isNvidiaServerSoftware) {
             [longClickAlert addAction:[UIAlertAction actionWithTitle:@"NVIDIA GameStream End-of-Service" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-                [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/NVIDIA-GameStream-End-Of-Service-Announcement-FAQ"];
+                [Utils launchUrl:gameStreamEndOfServiceUrl];
             }]];
         }
 #endif
@@ -557,10 +557,10 @@ static NSMutableSet* hostList;
 #if !TARGET_OS_TV
     if (host.state != StateOnline) {
         [longClickAlert addAction:[UIAlertAction actionWithTitle:@"NVIDIA GameStream End-of-Service" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-            [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/NVIDIA-GameStream-End-Of-Service-Announcement-FAQ"];
+            [Utils launchUrl:gameStreamEndOfServiceUrl];
         }]];
         [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Connection Help" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-            [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"];
+            [Utils launchUrl:troubleshootingUrl];
         }]];
     }
 #endif

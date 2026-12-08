@@ -22,8 +22,12 @@ typedef NS_ENUM(int, State) {
 
 FOUNDATION_EXPORT NSString *const deviceName;
 
-// Troubleshooting guide opened by the dialogs' Help option and the pairing sheet
+// Troubleshooting guide opened by the dialogs' Help option, the pairing sheet
+// and the host menu's Connection Help
 FOUNDATION_EXPORT NSString *const troubleshootingUrl;
+
+// FAQ about the end of NVIDIA GameStream, opened from the host menu
+FOUNDATION_EXPORT NSString *const gameStreamEndOfServiceUrl;
 
 + (NSData*) randomBytes:(NSInteger)length;
 + (NSString*) bytesToHex:(NSData*)data;

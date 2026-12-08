@@ -15,6 +15,7 @@
 @implementation Utils
 NSString *const deviceName = @"roth";
 NSString *const troubleshootingUrl = @"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting";
+NSString *const gameStreamEndOfServiceUrl = @"https://github.com/moonlight-stream/moonlight-docs/wiki/NVIDIA-GameStream-End-Of-Service-Announcement-FAQ";
 
 + (NSData*) randomBytes:(NSInteger)length {
     char* bytes = malloc(length);
