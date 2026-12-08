@@ -31,6 +31,18 @@ static UIWindow* previewWindow;
 // The menu holds its delegate weakly
 static StreamMenuPreviewDelegate* streamMenuPreviewDelegate;
 
+// Stands in for MainFrameViewController behind the app library preview: the
+// switch changes the sample, the app actions are logged.
+@interface AppLibraryPreviewDelegate : NSObject <AppLibraryDelegate>
+@property (nonatomic) AppLibraryState* state;
+// Every sample app, hidden or not, in grid order
+@property (nonatomic) NSArray<AppLibraryTile*>* allTiles;
+- (void)showTiles;
+@end
+
+// The library holds its delegate weakly
+static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
+
 @implementation ScreenPreview
 
 + (void)presentIfRequestedInScene:(UIWindowScene*)scene {
@@ -118,7 +130,83 @@ static StreamMenuPreviewDelegate* streamMenuPreviewDelegate;
         [menu didMoveToParentViewController:stream];
         return stream;
     }
+    if ([screen isEqualToString:@"Apps"] || [screen isEqualToString:@"AppsHidden"]) {
+        return [self appLibraryPreviewShowingHiddenApps:[screen isEqualToString:@"AppsHidden"]];
+    }
     return nil;
+}
+
+// Box art stand-in: a 3:4 cover in color with the title on it
++ (UIImage*)sampleBoxArtWithTitle:(NSString*)title color:(UIColor*)color {
+    CGSize size = CGSizeMake(300, 400);
+    UIGraphicsImageRenderer* renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext* context) {
+        [color setFill];
+        [context fillRect:CGRectMake(0, 0, size.width, size.height)];
+        [[UIColor colorWithWhite:0 alpha:0.35] setFill];
+        [context fillRect:CGRectMake(0, size.height * 0.62, size.width, size.height * 0.38)];
+        NSDictionary* attributes = @{ NSFontAttributeName: [UIFont systemFontOfSize:44 weight:UIFontWeightHeavy],
+                                      NSForegroundColorAttributeName: [UIColor whiteColor] };
+        [title drawInRect:CGRectMake(20, size.height * 0.66, size.width - 40, size.height * 0.34)
+           withAttributes:attributes];
+    }];
+}
+
+// 8 apps: Desktop running (no art), 2 hidden, 3 without art. The switch
+// starts off for Apps and on for AppsHidden.
++ (UIViewController*)appLibraryPreviewShowingHiddenApps:(BOOL)showHiddenApps {
+    NSArray<AppLibraryTile*>* tiles = @[
+        [[AppLibraryTile alloc] initWithAppID:@"1" name:@"Desktop" boxArt:nil hidden:NO],
+        [[AppLibraryTile alloc] initWithAppID:@"2" name:@"Steam Big Picture" boxArt:nil hidden:NO],
+        [[AppLibraryTile alloc] initWithAppID:@"3" name:@"Cyber Drift"
+                                       boxArt:[self sampleBoxArtWithTitle:@"CYBER DRIFT" color:[UIColor systemPinkColor]] hidden:NO],
+        [[AppLibraryTile alloc] initWithAppID:@"4" name:@"Hollow Peaks"
+                                       boxArt:[self sampleBoxArtWithTitle:@"HOLLOW PEAKS" color:[UIColor systemTealColor]] hidden:NO],
+        [[AppLibraryTile alloc] initWithAppID:@"5" name:@"Old Launcher" boxArt:nil hidden:YES],
+        [[AppLibraryTile alloc] initWithAppID:@"6" name:@"Star Haulers: The Long Way Round"
+                                       boxArt:[self sampleBoxArtWithTitle:@"STAR HAULERS" color:[UIColor systemIndigoColor]] hidden:NO],
+        [[AppLibraryTile alloc] initWithAppID:@"7" name:@"Tool Box"
+                                       boxArt:[self sampleBoxArtWithTitle:@"TOOL BOX" color:[UIColor systemGrayColor]] hidden:YES],
+        [[AppLibraryTile alloc] initWithAppID:@"8" name:@"Velocity Rally" boxArt:nil hidden:NO],
+    ];
+    
+    AppLibraryState* state = [[AppLibraryState alloc] init];
+    state.hostName = @"GAMING-PC";
+    state.runningApp = tiles.firstObject;
+    state.showHiddenApps = showHiddenApps;
+    // What a match-display setting gives on the display the preview is on
+    CGSize displayResolution = [Utils getDisplayResolutionForWindow:nil safeArea:NO];
+    state.streamWidth = displayResolution.width;
+    state.streamHeight = displayResolution.height;
+    state.streamFrameRate = 60;
+    state.streamFillsDisplay = YES;
+    
+    appLibraryPreviewDelegate = [[AppLibraryPreviewDelegate alloc] init];
+    appLibraryPreviewDelegate.state = state;
+    appLibraryPreviewDelegate.allTiles = tiles;
+    [appLibraryPreviewDelegate showTiles];
+    
+    // MainFrameViewController shows the library below its navigation bar,
+    // with the host name as the title
+    UIViewController* library = [MoonlightUI appLibraryViewControllerWithState:state delegate:appLibraryPreviewDelegate];
+    library.title = state.hostName;
+    library.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Settings" style:UIBarButtonItemStylePlain target:nil action:nil];
+    library.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Select New Host" style:UIBarButtonItemStylePlain target:nil action:nil];
+    UINavigationController* navigation = [[UINavigationController alloc] initWithRootViewController:library];
+    // An opaque bar like MainFrameViewController's (barStyle black, not
+    // translucent). The preview window lies over the app's own window, which
+    // must not show through the bar or around the library.
+    UINavigationBarAppearance* barAppearance = [[UINavigationBarAppearance alloc] init];
+    [barAppearance configureWithOpaqueBackground];
+    navigation.navigationBar.standardAppearance = barAppearance;
+    navigation.navigationBar.scrollEdgeAppearance = barAppearance;
+    navigation.navigationBar.compactAppearance = barAppearance;
+    navigation.navigationBar.barStyle = UIBarStyleBlack;
+    navigation.navigationBar.translucent = NO;
+    navigation.view.backgroundColor = [UIColor blackColor];
+    navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    navigation.modalPresentationStyle = UIModalPresentationFullScreen;
+    return navigation;
 }
 
 @end
@@ -153,6 +241,39 @@ static StreamMenuPreviewDelegate* streamMenuPreviewDelegate;
 
 - (void)streamMenuSendKeyCombination:(NSArray<NSNumber*>*)keyCodes {
     Log(LOG_I, @"Stream menu preview: send keys %@", keyCodes);
+}
+
+@end
+
+@implementation AppLibraryPreviewDelegate
+
+- (void)showTiles {
+    NSMutableArray<AppLibraryTile*>* shown = [NSMutableArray array];
+    NSInteger hiddenCount = 0;
+    for (AppLibraryTile* tile in self.allTiles) {
+        if (tile.hidden) {
+            hiddenCount++;
+        }
+        if (!tile.hidden || self.state.showHiddenApps) {
+            [shown addObject:tile];
+        }
+    }
+    self.state.tiles = shown;
+    self.state.visibleAppCount = self.allTiles.count - hiddenCount;
+    self.state.hiddenAppCount = hiddenCount;
+}
+
+- (void)appLibraryDidTapAppWithID:(NSString*)appID frame:(CGRect)frame {
+    Log(LOG_I, @"App library preview: tapped %@ at %@", appID, NSStringFromCGRect(frame));
+}
+
+- (void)appLibraryPerformAction:(AppLibraryAction)action appID:(NSString*)appID runningAppID:(NSString*)runningAppID {
+    Log(LOG_I, @"App library preview: action %ld on %@ (running %@)", (long)action, appID, runningAppID);
+}
+
+- (void)appLibrarySetShowHiddenApps:(BOOL)show {
+    self.state.showHiddenApps = show;
+    [self showTiles];
 }
 
 @end

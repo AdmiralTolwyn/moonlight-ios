@@ -41,6 +41,17 @@
 
 #include <Limelight.h>
 
+#if !TARGET_OS_TV
+// How often the app library checks which app the host runs. Discovery updates
+// it in the background without telling us; UIAppView's tiles checked on the
+// same 1 s cycle (its REFRESH_CYCLE).
+static const NSTimeInterval kAppLibraryRefreshInterval = 1.0;
+
+// The SwiftUI app library calls back through AppLibraryDelegate
+@interface MainFrameViewController () <AppLibraryDelegate>
+@end
+#endif
+
 @implementation MainFrameViewController {
     NSOperationQueue* _opQueue;
     TemporaryHost* _selectedHost;
@@ -65,6 +76,16 @@
     BOOL _largeAppTiles;
 #if TARGET_OS_TV
     UITapGestureRecognizer* _menuRecognizer;
+#else
+    // The SwiftUI app library that shows the apps on iOS, and what it shows
+    UIViewController* _appLibraryController;
+    AppLibraryState* _appLibraryState;
+    // Invisible view put over a tapped tile, so the choice sheet that
+    // appClicked: can show anchors on the tile on iPad
+    UIView* _appTileAnchor;
+    NSTimer* _appLibraryRefreshTimer;
+    // View size the library's stream resolution was computed for
+    CGSize _appLibraryStreamModeSize;
 #endif
 }
 static NSMutableSet* hostList;
@@ -324,6 +345,9 @@ static NSMutableSet* hostList;
     [self updateTitle];
     [self disableUpButton];
     
+#if !TARGET_OS_TV
+    [self hideAppLibrary];
+#endif
     [self.collectionView reloadData];
     [self.view addSubview:hostScrollView];
 }
@@ -335,6 +359,9 @@ static NSMutableSet* hostList;
     
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.collectionView reloadData];
+#if !TARGET_OS_TV
+        [self updateAppLibraryTileForApp:app];
+#endif
     });
 }
 
@@ -864,6 +891,10 @@ static NSMutableSet* hostList;
     
     // Don't call updateAppsForHost because that will nuke this
     // app immediately if we're not showing hidden apps.
+#if !TARGET_OS_TV
+    // The UIKit tile picked the change up itself; the library is told.
+    [self updateAppLibraryTileForApp:app];
+#endif
 }
 
 - (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
@@ -945,10 +976,216 @@ static NSMutableSet* hostList;
 }
 
 #if !TARGET_OS_TV
+#pragma mark - App library
+
+// The library is the collection view's backgroundView. This controller's root
+// view is the collection view, so a plain subview would sit in its scrolled
+// content and move with any scroll or content inset; the background view is
+// laid out to fill the visible bounds whatever the collection view does, and
+// sits below the host list that showHostSelectionView adds. The collection
+// view has no items on iOS, and its own scrolling is off while the library
+// shows, so its pan never competes with the library's scroll view. The
+// controller is a child of this one, so it gets appearance and trait changes.
+- (void)setUpAppLibrary {
+    _appLibraryState = [[AppLibraryState alloc] init];
+    _appLibraryController = [MoonlightUI appLibraryViewControllerWithState:_appLibraryState delegate:self];
+    [self addChildViewController:_appLibraryController];
+    _appLibraryController.view.hidden = YES;
+    self.collectionView.backgroundView = _appLibraryController.view;
+    [_appLibraryController didMoveToParentViewController:self];
+    
+    _appTileAnchor = [[UIView alloc] init];
+    _appTileAnchor.userInteractionEnabled = NO;
+    [_appLibraryController.view addSubview:_appTileAnchor];
+}
+
+- (BOOL)isAppLibraryShown {
+    return !_appLibraryController.view.hidden;
+}
+
+// Called by updateAppsForHost: with _sortedAppList freshly built
+- (void)showAppLibrary {
+    TemporaryHost* host = _selectedHost;
+    NSMutableArray<AppLibraryTile*>* tiles = [NSMutableArray arrayWithCapacity:_sortedAppList.count];
+    for (TemporaryApp* app in _sortedAppList) {
+        [tiles addObject:[self appLibraryTileForApp:app]];
+    }
+    _appLibraryState.hostName = host.name;
+    _appLibraryState.showHiddenApps = _showHiddenApps;
+    _appLibraryState.tiles = tiles;
+    [self updateAppLibraryCountsForHost:host];
+    [self updateAppLibraryRunningApp];
+    
+    if (![self isAppLibraryShown]) {
+        _appLibraryController.view.hidden = NO;
+        self.collectionView.scrollEnabled = NO;
+        [self updateAppLibraryStreamMode];
+        [self updateAppLibraryRefreshTimer];
+    }
+}
+
+// Called by showHostSelectionView
+- (void)hideAppLibrary {
+    [_appLibraryController.view endEditing:YES];
+    _appLibraryController.view.hidden = YES;
+    self.collectionView.scrollEnabled = YES;
+    [self updateAppLibraryRefreshTimer];
+    
+    // The next host starts with an empty search; drop this host's box art
+    _appLibraryState.searchText = @"";
+    _appLibraryState.tiles = @[];
+    _appLibraryState.runningApp = nil;
+}
+
+- (AppLibraryTile*)appLibraryTileForApp:(TemporaryApp*)app {
+    // The same box art cache the UIKit tiles used, and the same fallback to
+    // the name when there is no art or only GameStream's blank picture
+    [self updateBoxArtCacheForApp:app];
+    UIImage* boxArt = [_boxArtCache objectForKey:app];
+    if ([AppAssetManager isPlaceholderBoxArt:boxArt]) {
+        boxArt = nil;
+    }
+    return [[AppLibraryTile alloc] initWithAppID:app.id name:app.name boxArt:boxArt hidden:app.hidden];
+}
+
+- (void)updateAppLibraryCountsForHost:(TemporaryHost*)host {
+    NSInteger hiddenCount = 0;
+    for (TemporaryApp* app in host.appList) {
+        if (app.hidden) {
+            hiddenCount++;
+        }
+    }
+    _appLibraryState.visibleAppCount = host.appList.count - hiddenCount;
+    _appLibraryState.hiddenAppCount = hiddenCount;
+}
+
+// Replaces app's tile in place, after its box art arrived or it was hidden or
+// shown. Like the UIKit grid, the list is not filtered again, so an app that
+// was just hidden stays until the next updateAppsForHost:.
+- (void)updateAppLibraryTileForApp:(TemporaryApp*)app {
+    if (![self isAppLibraryShown] || app.host != _selectedHost) {
+        return;
+    }
+    
+    NSMutableArray<AppLibraryTile*>* tiles = [_appLibraryState.tiles mutableCopy];
+    for (NSUInteger i = 0; i < tiles.count; i++) {
+        if ([tiles[i].appID isEqualToString:app.id]) {
+            tiles[i] = [self appLibraryTileForApp:app];
+            _appLibraryState.tiles = tiles;
+            break;
+        }
+    }
+    if ([_appLibraryState.runningApp.appID isEqualToString:app.id]) {
+        _appLibraryState.runningApp = [self appLibraryTileForApp:app];
+    }
+    [self updateAppLibraryCountsForHost:app.host];
+}
+
+// Shows the app findRunningApp: reports, if it changed
+- (void)updateAppLibraryRunningApp {
+    TemporaryApp* runningApp = [self findRunningApp:_selectedHost];
+    AppLibraryTile* shown = _appLibraryState.runningApp;
+    if (runningApp == nil && shown == nil) {
+        return;
+    }
+    if (runningApp != nil && [runningApp.id isEqualToString:shown.appID]) {
+        return;
+    }
+    _appLibraryState.runningApp = runningApp != nil ? [self appLibraryTileForApp:runningApp] : nil;
+}
+
+// The resolution and frame rate the next stream would use on this display,
+// from the same method prepareToStreamApp: uses
+- (void)updateAppLibraryStreamMode {
+    if (![self isAppLibraryShown]) {
+        return;
+    }
+    
+    _appLibraryStreamModeSize = self.view.bounds.size;
+    StreamConfiguration* config = [[StreamConfiguration alloc] init];
+    TemporarySettings* streamSettings = [[[DataManager alloc] init] getSettings];
+    BOOL fillsDisplay = [self applyStreamModeFromSettings:streamSettings toConfig:config];
+    _appLibraryState.streamWidth = config.width;
+    _appLibraryState.streamHeight = config.height;
+    _appLibraryState.streamFrameRate = config.frameRate;
+    _appLibraryState.streamFillsDisplay = fillsDisplay;
+}
+
+// Runs the running-app check while the library is on screen
+- (void)updateAppLibraryRefreshTimer {
+    BOOL needed = [self isAppLibraryShown] && self.view.window != nil;
+    if (needed && _appLibraryRefreshTimer == nil) {
+        __weak MainFrameViewController* weakSelf = self;
+        _appLibraryRefreshTimer = [NSTimer scheduledTimerWithTimeInterval:kAppLibraryRefreshInterval repeats:YES block:^(NSTimer* timer) {
+            [weakSelf updateAppLibraryRunningApp];
+        }];
+    }
+    else if (!needed && _appLibraryRefreshTimer != nil) {
+        [_appLibraryRefreshTimer invalidate];
+        _appLibraryRefreshTimer = nil;
+    }
+}
+
+- (TemporaryApp*)selectedHostAppWithID:(NSString*)appID {
+    for (TemporaryApp* app in _selectedHost.appList) {
+        if ([app.id isEqualToString:appID]) {
+            return app;
+        }
+    }
+    return nil;
+}
+
+- (void)appLibraryDidTapAppWithID:(NSString*)appID frame:(CGRect)frame {
+    TemporaryApp* app = [self selectedHostAppWithID:appID];
+    if (app == nil) {
+        return;
+    }
+    
+    UIView* libraryView = _appLibraryController.view;
+    if (CGRectIsEmpty(frame)) {
+        // No frame known yet: anchor at the middle rather than at a corner
+        _appTileAnchor.frame = CGRectMake(CGRectGetMidX(libraryView.bounds), CGRectGetMidY(libraryView.bounds), 1, 1);
+    }
+    else {
+        _appTileAnchor.frame = [libraryView convertRect:frame fromView:nil];
+    }
+    [self appClicked:app view:_appTileAnchor];
+}
+
+- (void)appLibraryPerformAction:(AppLibraryAction)action appID:(NSString*)appID runningAppID:(NSString*)runningAppID {
+    TemporaryApp* app = [self selectedHostAppWithID:appID];
+    TemporaryApp* currentApp = runningAppID != nil ? [self selectedHostAppWithID:runningAppID] : nil;
+    if (app == nil) {
+        return;
+    }
+    
+    [self prepareForAppAction];
+    switch (action) {
+        case AppLibraryActionLaunchOrResume:
+            [self launchOrResumeApp:app runningApp:currentApp];
+            break;
+        case AppLibraryActionQuit:
+            if (currentApp != nil) {
+                [self quitRunningApp:currentApp thenStartApp:app];
+            }
+            break;
+        case AppLibraryActionToggleHidden:
+            [self toggleHiddenForApp:app];
+            break;
+    }
+}
+
+- (void)appLibrarySetShowHiddenApps:(BOOL)show {
+    _showHiddenApps = show;
+    [self updateAppsForHost:_selectedHost];
+}
+
 - (void)revealController:(SWRevealViewController *)revealController didMoveToPosition:(FrontViewPosition)position {
     // If we moved back to the center position, we should save the settings
     if (position == FrontViewPositionLeft) {
         [(SettingsViewController*)[revealController rearViewController] saveSettings];
+        // The stream resolution the library shows may have changed with them
+        [self updateAppLibraryStreamMode];
     }
     
     currentPosition = position;
@@ -1027,6 +1264,11 @@ static NSMutableSet* hostList;
     if (largeAppTiles != _largeAppTiles) {
         _largeAppTiles = largeAppTiles;
         [self.collectionView reloadData];
+    }
+    
+    // The display, and so a match-display resolution, can change with the size
+    if (!CGSizeEqualToSize(_appLibraryStreamModeSize, self.view.bounds.size)) {
+        [self updateAppLibraryStreamMode];
     }
 #endif
 }
@@ -1127,6 +1369,10 @@ static NSMutableSet* hostList;
     UILongPressGestureRecognizer* cellLongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleCollectionViewLongPress:)];
     cellLongPress.delaysTouchesBegan = YES;
     [self.collectionView addGestureRecognizer:cellLongPress];
+#endif
+    
+#if !TARGET_OS_TV
+    [self setUpAppLibrary];
 #endif
     
     [self retrieveSavedHosts];
@@ -1250,6 +1496,13 @@ static NSMutableSet* hostList;
     [ScreenPreview presentIfRequestedInScene:self.view.window.windowScene];
 #endif
     
+#if !TARGET_OS_TV
+    // The window, and so the display a match-display resolution follows, is
+    // known now
+    [self updateAppLibraryStreamMode];
+    [self updateAppLibraryRefreshTimer];
+#endif
+    
     [[NSNotificationCenter defaultCenter] addObserver: self
                                              selector: @selector(handleReturnToForeground)
                                                  name: UIApplicationDidBecomeActiveNotification
@@ -1289,6 +1542,11 @@ static NSMutableSet* hostList;
     
     // Purge the box art cache
     [_boxArtCache removeAllObjects];
+    
+#if !TARGET_OS_TV
+    // Stops the running-app check while we're off screen
+    [self updateAppLibraryRefreshTimer];
+#endif
     
     // Remove our lifetime observers to avoid triggering them
     // while streaming
@@ -1481,6 +1739,9 @@ static NSMutableSet* hostList;
     
     [hostScrollView removeFromSuperview];
     [self.collectionView reloadData];
+#if !TARGET_OS_TV
+    [self showAppLibrary];
+#endif
 }
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
@@ -1520,12 +1781,17 @@ static NSMutableSet* hostList;
 }
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+#if !TARGET_OS_TV
+    // The app library shows the apps on iOS
+    return 0;
+#else
     if (_selectedHost != nil && _sortedAppList != nil) {
         return _sortedAppList.count;
     }
     else {
         return 0;
     }
+#endif
 }
 
 - (void)didReceiveMemoryWarning

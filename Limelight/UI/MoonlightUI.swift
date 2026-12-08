@@ -71,6 +71,19 @@ final class MoonlightUI: NSObject {
         hostingController(rootView: StreamMenuView(state: state, delegate: delegate))
     }
 
+    /// The app library of the selected host, showing `state` and acting
+    /// through `delegate`.
+    ///
+    /// The caller embeds the returned controller as a child and shows or
+    /// hides its view with the host list; it is never presented.
+    ///
+    /// - Parameter delegate: Held weakly; it is expected to own the controller.
+    @objc(appLibraryViewControllerWithState:delegate:)
+    static func appLibraryViewController(state: AppLibraryState,
+                                         delegate: AppLibraryDelegate) -> UIViewController {
+        hostingController(rootView: AppLibraryView(state: state, delegate: delegate))
+    }
+
     /// Hosts `rootView` as a sheet that draws its own scrim over the screen
     /// that presents it.
     private static func sheetController<Content: View>(rootView: Content) -> UIHostingController<Content> {

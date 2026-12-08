@@ -79,6 +79,24 @@ enum Theme {
     /// A poor connection.
     static let warning = Color(rgb: 0xFF9F0A)
 
+    /// Muted background of a destructive button that sits beside a primary
+    /// one, such as Quit next to Resume in the app library.
+    static let destructiveFill = Color(rgb: 0x3A1715)
+
+    /// Text and glyphs on an accent-filled button.
+    static let onAccent = Color(rgb: 0x120F2A)
+
+    /// Glyph on the box art placeholder, such as the display in the app
+    /// library's Running now banner.
+    static let artPlaceholderIcon = Color(rgb: 0x9EC1FF)
+
+    /// App names under the box art in the app library. The mockups use the
+    /// tip callout's colour for them, so it is the same value.
+    static let appNameLabel = calloutLabel
+
+    /// Track of a switch that is on.
+    static let switchOnTrack = Color(rgb: 0x248A3D)
+
     /// Smallest tappable height and width, from the Human Interface Guidelines.
     static let minimumTapTarget: CGFloat = 44
 
