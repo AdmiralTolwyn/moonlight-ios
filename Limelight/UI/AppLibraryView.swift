@@ -154,7 +154,8 @@ struct AppLibraryView: View {
                     banner(runningApp, metrics: metrics)
                 }
                 toolbar(metrics: metrics)
-                grid(metrics: metrics)
+                grid(metrics: metrics,
+                     width: proxy.size.width - metrics.leadingPadding - metrics.trailingPadding)
             }
             .padding(.top, metrics.topPadding)
             .padding(.leading, metrics.leadingPadding)
@@ -415,17 +416,25 @@ struct AppLibraryView: View {
         return state.tiles.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
+    /// Columns for a grid `width` points wide: as many as fit at the
+    /// minimum tile width, but never more than the mockup's 6. Past that the
+    /// tiles grow instead.
+    private func gridColumns(metrics: Metrics, width: CGFloat) -> [GridItem] {
+        let fitting = Int((width + metrics.tileColumnSpacing) / (metrics.minimumTileWidth + metrics.tileColumnSpacing))
+        let count = min(max(fitting, 1), Metrics.maximumColumns)
+        return Array(repeating: GridItem(.flexible(), spacing: metrics.tileColumnSpacing, alignment: .top),
+                     count: count)
+    }
+
     @ViewBuilder
-    private func grid(metrics: Metrics) -> some View {
+    private func grid(metrics: Metrics, width: CGFloat) -> some View {
         let tiles = filteredTiles
         if tiles.isEmpty {
             emptyResult
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: metrics.minimumTileWidth),
-                                             spacing: metrics.tileColumnSpacing,
-                                             alignment: .top)],
+                LazyVGrid(columns: gridColumns(metrics: metrics, width: width),
                           spacing: metrics.tileRowSpacing) {
                     ForEach(tiles, id: \.appID) { tile in
                         tileButton(tile)
@@ -534,11 +543,14 @@ private extension AppLibraryView {
         /// Nil lets the field take the room left in the row.
         let searchWidth: CGFloat?
         /// The mockups' tiles are 122 pt (6 columns) and 130 pt (4 columns)
-        /// wide; columns are added or dropped around that as the width changes.
+        /// wide; narrower screens drop columns around that.
         let minimumTileWidth: CGFloat
         let tileColumnSpacing: CGFloat
         let tileRowSpacing: CGFloat
         let gridBottomPadding: CGFloat
+
+        /// `Apps.dc.html` has 6 columns; wider screens get wider tiles.
+        static let maximumColumns = 6
 
         static let regular = Metrics(isCompact: false,
                                      topPadding: 14,
