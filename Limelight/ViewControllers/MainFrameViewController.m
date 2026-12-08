@@ -798,9 +798,9 @@ static NSMutableSet* hostList;
     }];
 }
 
-- (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
-    Log(LOG_D, @"Long clicked app: %@", app.name);
-    
+// Runs before any app action: stops fetching box art and closes the settings
+// panel, which saves the settings that prepareToStreamApp: then reads.
+- (void)prepareForAppAction {
     [_appManager stopRetrieving];
     
 #if !TARGET_OS_TV
@@ -811,6 +811,54 @@ static NSMutableSet* hostList;
         [[self revealViewController] revealToggleAnimated:NO];
     }
 #endif
+}
+
+// The app menu's Launch, Resume and Resume Running App action: resumes
+// currentApp when the host runs one, otherwise launches app.
+- (void)launchOrResumeApp:(TemporaryApp*)app runningApp:(TemporaryApp*)currentApp {
+    if (currentApp != nil) {
+        Log(LOG_I, @"Resuming application: %@", currentApp.name);
+        [self prepareToStreamApp:currentApp];
+    }
+    else {
+        Log(LOG_I, @"Launching application: %@", app.name);
+        [self prepareToStreamApp:app];
+    }
+
+    [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+}
+
+// The app menu's Quit App and Quit Running App and Start action: quits
+// currentApp, then streams app unless app is currentApp itself.
+- (void)quitRunningApp:(TemporaryApp*)currentApp thenStartApp:(TemporaryApp*)app {
+    [self quitRunningApp:currentApp onSuccess:^{
+        // If it succeeds and we're to start streaming, segue to the stream
+        if (![app.id isEqualToString:currentApp.id]) {
+            [self prepareToStreamApp:app];
+            [self hideLoadingFrame: ^{
+                [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+            }];
+        }
+        else {
+            // Otherwise, just hide the loading icon
+            [self hideLoadingFrame:nil];
+        }
+    }];
+}
+
+// The app menu's Hide App and Show App action.
+- (void)toggleHiddenForApp:(TemporaryApp*)app {
+    app.hidden = !app.hidden;
+    [self updateAppEntry:app forHost:app.host];
+    
+    // Don't call updateAppsForHost because that will nuke this
+    // app immediately if we're not showing hidden apps.
+}
+
+- (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
+    Log(LOG_D, @"Long clicked app: %@", app.name);
+    
+    [self prepareForAppAction];
 
     TemporaryApp* currentApp = [self findRunningApp:app.host];
     
@@ -835,34 +883,13 @@ static NSMutableSet* hostList;
     
     [alertController addAction:[UIAlertAction
                                 actionWithTitle:currentApp == nil ? @"Launch App" : ([app.id isEqualToString:currentApp.id] ? @"Resume App" : @"Resume Running App") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-        if (currentApp != nil) {
-            Log(LOG_I, @"Resuming application: %@", currentApp.name);
-            [self prepareToStreamApp:currentApp];
-        }
-        else {
-            Log(LOG_I, @"Launching application: %@", app.name);
-            [self prepareToStreamApp:app];
-        }
-
-        [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
+        [self launchOrResumeApp:app runningApp:currentApp];
     }]];
     
     if (currentApp != nil) {
         [alertController addAction:[UIAlertAction actionWithTitle:
                                     [app.id isEqualToString:currentApp.id] ? @"Quit App" : @"Quit Running App and Start" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action){
-                                        [self quitRunningApp:currentApp onSuccess:^{
-                                            // If it succeeds and we're to start streaming, segue to the stream
-                                            if (![app.id isEqualToString:currentApp.id]) {
-                                                [self prepareToStreamApp:app];
-                                                [self hideLoadingFrame: ^{
-                                                    [self performSegueWithIdentifier:@"createStreamFrame" sender:nil];
-                                                }];
-                                            }
-                                            else {
-                                                // Otherwise, just hide the loading icon
-                                                [self hideLoadingFrame:nil];
-                                            }
-                                        }];
+                                        [self quitRunningApp:currentApp thenStartApp:app];
                                     }]];
     }
 
@@ -870,11 +897,7 @@ static NSMutableSet* hostList;
         [alertController addAction:[UIAlertAction actionWithTitle:app.hidden ? @"Show App" : @"Hide App"
                                                             style:app.hidden ? UIAlertActionStyleDefault : UIAlertActionStyleDestructive
                                                           handler:^(UIAlertAction* action) {
-            app.hidden = !app.hidden;
-            [self updateAppEntry:app forHost:app.host];
-            
-            // Don't call updateAppsForHost because that will nuke this
-            // app immediately if we're not showing hidden apps.
+            [self toggleHiddenForApp:app];
         }]];
     }
     
@@ -890,16 +913,7 @@ static NSMutableSet* hostList;
 - (void) appClicked:(TemporaryApp *)app view:(UIView *)view {
     Log(LOG_D, @"Clicked app: %@", app.name);
     
-    [_appManager stopRetrieving];
-    
-#if !TARGET_OS_TV
-    if (currentPosition != FrontViewPositionLeft) {
-        // This must not be animated because we need the position
-        // to change (and notify our callback to save settings data)
-        // before we call prepareToStreamApp.
-        [[self revealViewController] revealToggleAnimated:NO];
-    }
-#endif
+    [self prepareForAppAction];
     
     if ([self findRunningApp:app.host]) {
         // If there's a running app, display a menu
