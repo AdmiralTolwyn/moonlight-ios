@@ -12,6 +12,7 @@
 #import "StreamManager.h"
 #import "ControllerSupport.h"
 #import "DataManager.h"
+#import "KeyboardSupport.h"
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -40,6 +41,8 @@
     UITapGestureRecognizer *_menuDoubleTapGestureRecognizer;
     UITapGestureRecognizer *_playPauseTapGestureRecognizer;
     UITextView *_overlayView;
+    // The last status the connection reported (CONN_STATUS_*)
+    int _connectionStatus;
 #if TARGET_OS_TV
     UILabel *_stageLabel;
     UILabel *_tipLabel;
@@ -48,6 +51,12 @@
     // The connecting screen, from viewDidLoad until the stream starts
     ConnectingState *_connectingState;
     UIViewController *_connectingController;
+    // The stream menu, while it is open
+    StreamMenuState *_streamMenuState;
+    UIViewController *_streamMenuController;
+    // The on-screen controls level chosen at stream start or in the stream
+    // menu: Off, Auto, Simple or Full
+    OnScreenControlsLevel _onScreenControlsLevel;
 #endif
     StreamView *_streamView;
     UIScrollView *_scrollView;
@@ -90,6 +99,11 @@
     [UIApplication sharedApplication].idleTimerDisabled = YES;
     
     _settings = [[[DataManager alloc] init] getSettings];
+    _connectionStatus = CONN_STATUS_OKAY;
+#if !TARGET_OS_TV
+    // StreamView applies the same rule when it sets the controls up
+    _onScreenControlsLevel = _settings.absoluteTouchMode ? OnScreenControlsLevelOff : (OnScreenControlsLevel)[_settings.onscreenControls integerValue];
+#endif
     
 #if TARGET_OS_TV
     _stageLabel = [[UILabel alloc] init];
@@ -133,7 +147,7 @@
     [self.view addGestureRecognizer:_playPauseTapGestureRecognizer];
 
 #else
-    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped)];
+    _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped:)];
     _exitSwipeRecognizer.edges = UIRectEdgeLeft;
     _exitSwipeRecognizer.delaysTouchesBegan = NO;
     _exitSwipeRecognizer.delaysTouchesEnded = NO;
@@ -363,7 +377,10 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
     NSString* overlayText = [self->_streamMan getStatsOverlayText];
     
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self updateOverlayText:overlayText];
+        // The overlay may have been turned off since the timer fired
+        if (self->_statsUpdateTimer != nil) {
+            [self updateOverlayText:overlayText];
+        }
     });
 }
 
@@ -391,6 +408,12 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
 #endif
         [_overlayView setAlpha:0.5];
         [self.view addSubview:_overlayView];
+#if !TARGET_OS_TV
+        // Under the stream menu, when statistics are turned on from it
+        if (_streamMenuController != nil) {
+            [self.view insertSubview:_overlayView belowSubview:_streamMenuController.view];
+        }
+#endif
     }
     
     if (text != nil) {
@@ -467,10 +490,151 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
     [self returnToMainFrame];
 }
 
-- (void)edgeSwiped {
-    Log(LOG_I, @"User swiped to end stream");
+#if !TARGET_OS_TV
+- (void)edgeSwiped:(UIScreenEdgePanGestureRecognizer*)recognizer {
+    // Act once per swipe, as soon as it is recognised
+    if (recognizer.state != UIGestureRecognizerStateBegan) {
+        return;
+    }
+    
+    if (_connectingController != nil) {
+        // Until the stream runs, the swipe cancels, like the connecting
+        // screen's Cancel button
+        Log(LOG_I, @"User swiped to end stream");
+        [self returnToMainFrame];
+    }
+    else if (_streamMenuController == nil) {
+        [self showStreamMenu];
+    }
+}
+
+#pragma mark - Stream menu
+
+- (void)showStreamMenu {
+    Log(LOG_I, @"Opening the stream menu");
+    
+    _streamMenuState = [[StreamMenuState alloc] initWithAppName:self.streamConfig.appName
+                                                       hostName:self.hostName ?: self.streamConfig.host
+                                      onScreenControlsAvailable:!_settings.absoluteTouchMode];
+    _streamMenuState.connectionPoor = _connectionStatus == CONN_STATUS_POOR;
+    _streamMenuState.onScreenControlsLevel = _onScreenControlsLevel;
+    _streamMenuState.statisticsEnabled = _statsUpdateTimer != nil;
+    _streamMenuController = [MoonlightUI streamMenuViewControllerWithState:_streamMenuState delegate:self];
+    
+    // A child covering the stream, like the connecting screen, so no touch
+    // reaches the stream while the menu is open
+    [self addChildViewController:_streamMenuController];
+    _streamMenuController.view.frame = self.view.bounds;
+    _streamMenuController.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    _streamMenuController.view.alpha = 0;
+    [self.view addSubview:_streamMenuController.view];
+    [_streamMenuController didMoveToParentViewController:self];
+    
+    UIViewController* menu = _streamMenuController;
+    [UIView animateWithDuration:0.2 animations:^{
+        menu.view.alpha = 1;
+    }];
+}
+
+- (void)streamMenuClose {
+    UIViewController* menu = _streamMenuController;
+    if (menu == nil) {
+        return;
+    }
+    
+    Log(LOG_I, @"Closing the stream menu");
+    _streamMenuController = nil;
+    _streamMenuState = nil;
+    
+    [menu willMoveToParentViewController:nil];
+    // Stop taking touches at once, so the stream gets them during the fade
+    menu.view.userInteractionEnabled = NO;
+    [UIView animateWithDuration:0.2 animations:^{
+        menu.view.alpha = 0;
+    } completion:^(BOOL finished) {
+        [menu.view removeFromSuperview];
+        [menu removeFromParentViewController];
+    }];
+}
+
+- (void)streamMenuDisconnect {
+    Log(LOG_I, @"User disconnected from the stream menu");
     
     [self returnToMainFrame];
+}
+
+- (void)streamMenuQuitApp {
+    Log(LOG_I, @"User quit %@ from the stream menu", self.streamConfig.appName);
+    
+    void (^quitApp)(void) = self.quitApp;
+    UINavigationController* navigationController = self.navigationController;
+    [self returnToMainFrame];
+    if (quitApp == nil) {
+        return;
+    }
+    
+    // The quit shows the main frame's loading frame and any error, so it waits
+    // until the main frame is back on screen
+    id<UIViewControllerTransitionCoordinator> coordinator = navigationController.transitionCoordinator;
+    if (coordinator != nil) {
+        [coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+            dispatch_async(dispatch_get_main_queue(), quitApp);
+        }];
+    }
+    else {
+        quitApp();
+    }
+}
+
+- (void)streamMenuShowKeyboard {
+    [self streamMenuClose];
+    [_streamView showKeyboard];
+}
+
+- (void)streamMenuSetOnScreenControlsLevel:(NSInteger)level {
+    Log(LOG_I, @"On-screen controls set to %d from the stream menu", (int)level);
+    
+    _onScreenControlsLevel = (OnScreenControlsLevel)level;
+    [_streamView setOnScreenControlsLevel:_onScreenControlsLevel];
+    _streamMenuState.onScreenControlsLevel = level;
+    
+    // The home indicator hides only while the controls are off
+    [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+}
+
+- (void)streamMenuSetStatisticsEnabled:(BOOL)enabled {
+    Log(LOG_I, @"Statistics %@ from the stream menu", enabled ? @"on" : @"off");
+    
+    [self setStatsOverlayEnabled:enabled];
+    _streamMenuState.statisticsEnabled = enabled;
+}
+
+- (void)streamMenuSendKeyCombination:(NSArray<NSNumber*>*)keyCodes {
+    [KeyboardSupport sendKeyCombination:keyCodes];
+}
+#endif
+
+// Starts or stops the statistics overlay, which updates once a second. While
+// it is on, it takes the overlay's place from connection warnings.
+- (void)setStatsOverlayEnabled:(BOOL)enabled {
+    [_statsUpdateTimer invalidate];
+    _statsUpdateTimer = nil;
+    
+    if (enabled) {
+        _statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
+                                                             target:self
+                                                           selector:@selector(updateStatsOverlay)
+                                                           userInfo:nil
+                                                            repeats:YES];
+        // An overlay created for a connection warning is centred; statistics
+        // keep the alignment they get when they are on from the start
+        [_overlayView setTextAlignment:NSTextAlignmentNatural];
+    }
+    else {
+        [_overlayView setTextAlignment:NSTextAlignmentCenter];
+        // Back to the connection warning, if there is one
+        [self showConnectionStatus:_connectionStatus];
+    }
 }
 
 - (void) connectionStarted {
@@ -492,11 +656,7 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
         [self->_controllerSupport connectionEstablished];
         
         if (self->_settings.statsOverlay) {
-            self->_statsUpdateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0f
-                                                                       target:self
-                                                                     selector:@selector(updateStatsOverlay)
-                                                                     userInfo:nil
-                                                                      repeats:YES];
+            [self setStatsOverlayEnabled:YES];
         }
     });
 }
@@ -701,28 +861,36 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
 
 - (void)connectionStatusUpdate:(int)status {
     Log(LOG_W, @"Connection status update: %d", status);
-
-    // The stats overlay takes precedence over these warnings
-    if (_statsUpdateTimer != nil) {
-        return;
-    }
     
     dispatch_async(dispatch_get_main_queue(), ^{
-        switch (status) {
-            case CONN_STATUS_OKAY:
-                [self updateOverlayText:nil];
-                break;
-                
-            case CONN_STATUS_POOR:
-                if (self->_streamConfig.bitRate > 5000) {
-                    [self updateOverlayText:@"Slow connection to PC\nReduce your bitrate"];
-                }
-                else {
-                    [self updateOverlayText:@"Poor connection to PC"];
-                }
-                break;
+        self->_connectionStatus = status;
+#if !TARGET_OS_TV
+        self->_streamMenuState.connectionPoor = status == CONN_STATUS_POOR;
+#endif
+        
+        // The stats overlay takes precedence over these warnings
+        if (self->_statsUpdateTimer == nil) {
+            [self showConnectionStatus:status];
         }
     });
+}
+
+// Shows a warning in the overlay for a poor connection, and hides it otherwise
+- (void)showConnectionStatus:(int)status {
+    switch (status) {
+        case CONN_STATUS_OKAY:
+            [self updateOverlayText:nil];
+            break;
+            
+        case CONN_STATUS_POOR:
+            if (_streamConfig.bitRate > 5000) {
+                [self updateOverlayText:@"Slow connection to PC\nReduce your bitrate"];
+            }
+            else {
+                [self updateOverlayText:@"Poor connection to PC"];
+            }
+            break;
+    }
 }
 
 - (void) updatePreferredDisplayMode:(BOOL)streamActive {

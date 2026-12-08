@@ -57,6 +57,28 @@ enum Theme {
     /// App name on the box art placeholder tile.
     static let artPlaceholderLabel = Color(rgb: 0xCFE0FF)
 
+    /// Dims the stream behind the stream menu. Lighter than `scrim`, so the
+    /// stream and its statistics stay readable.
+    static let streamScrim = Color.black.opacity(0.45)
+
+    /// Background of the stream menu panel: `groupedBackground`, nearly opaque.
+    static let menuBackground = groupedBackground.opacity(0.96)
+
+    /// A group of rows in the stream menu.
+    static let menuGroupBackground = Color.white.opacity(0.06)
+
+    /// Line between rows of a group.
+    static let menuSeparator = Color.white.opacity(0.1)
+
+    /// Fill of a key button in the stream menu.
+    static let menuChip = Color.white.opacity(0.12)
+
+    /// Destructive actions, such as quitting the app on the PC.
+    static let destructive = Color(rgb: 0xFF6961)
+
+    /// A poor connection.
+    static let warning = Color(rgb: 0xFF9F0A)
+
     /// Smallest tappable height and width, from the Human Interface Guidelines.
     static let minimumTapTarget: CGFloat = 44
 

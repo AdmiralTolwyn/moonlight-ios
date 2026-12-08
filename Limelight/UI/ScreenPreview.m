@@ -9,6 +9,7 @@
 
 #import "ScreenPreview.h"
 #import "Utils.h"
+#import "OnScreenControls.h"
 #import "Moonlight-Swift.h"
 
 // Launch arguments of the form "-Key Value" land in NSUserDefaults' argument
@@ -20,6 +21,15 @@ static NSString* const kScreenPreviewArgument = @"MoonlightUIPreview";
 // was dismissed. The window is never made key, because the loading frame
 // presents itself from the key window.
 static UIWindow* previewWindow;
+
+// Stands in for StreamFrameViewController behind the stream menu preview: the
+// menu's own state changes take effect, actions that need a stream are logged.
+@interface StreamMenuPreviewDelegate : NSObject <StreamMenuDelegate>
+@property (nonatomic) StreamMenuState* state;
+@end
+
+// The menu holds its delegate weakly
+static StreamMenuPreviewDelegate* streamMenuPreviewDelegate;
 
 @implementation ScreenPreview
 
@@ -84,7 +94,65 @@ static UIWindow* previewWindow;
         connecting.modalPresentationStyle = UIModalPresentationFullScreen;
         return connecting;
     }
+    if ([screen isEqualToString:@"StreamMenu"] || [screen isEqualToString:@"StreamMenuQuit"]) {
+        // Statistics on and Full controls, as in the mockup
+        StreamMenuState* state = [[StreamMenuState alloc] initWithAppName:@"Desktop"
+                                                                 hostName:@"GAMING-PC"
+                                                onScreenControlsAvailable:YES];
+        state.onScreenControlsLevel = OnScreenControlsLevelFull;
+        state.statisticsEnabled = YES;
+        state.confirmingQuit = [screen isEqualToString:@"StreamMenuQuit"];
+        streamMenuPreviewDelegate = [[StreamMenuPreviewDelegate alloc] init];
+        streamMenuPreviewDelegate.state = state;
+        
+        // The stream view controller embeds the menu over the video; here a
+        // plain background stands in for the video
+        UIViewController* stream = [[UIViewController alloc] init];
+        stream.view.backgroundColor = [UIColor colorWithRed:0x1B / 255.0 green:0x24 / 255.0 blue:0x33 / 255.0 alpha:1];
+        stream.modalPresentationStyle = UIModalPresentationFullScreen;
+        UIViewController* menu = [MoonlightUI streamMenuViewControllerWithState:state delegate:streamMenuPreviewDelegate];
+        [stream addChildViewController:menu];
+        menu.view.frame = stream.view.bounds;
+        menu.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [stream.view addSubview:menu.view];
+        [menu didMoveToParentViewController:stream];
+        return stream;
+    }
     return nil;
+}
+
+@end
+
+@implementation StreamMenuPreviewDelegate
+
+- (void)streamMenuClose {
+    [ScreenPreview closePreview];
+}
+
+- (void)streamMenuDisconnect {
+    Log(LOG_I, @"Stream menu preview: Disconnect");
+    [ScreenPreview closePreview];
+}
+
+- (void)streamMenuQuitApp {
+    Log(LOG_I, @"Stream menu preview: Quit");
+    [ScreenPreview closePreview];
+}
+
+- (void)streamMenuShowKeyboard {
+    Log(LOG_I, @"Stream menu preview: Keyboard");
+}
+
+- (void)streamMenuSetOnScreenControlsLevel:(NSInteger)level {
+    self.state.onScreenControlsLevel = level;
+}
+
+- (void)streamMenuSetStatisticsEnabled:(BOOL)enabled {
+    self.state.statisticsEnabled = enabled;
+}
+
+- (void)streamMenuSendKeyCombination:(NSArray<NSNumber*>*)keyCodes {
+    Log(LOG_I, @"Stream menu preview: send keys %@", keyCodes);
 }
 
 @end

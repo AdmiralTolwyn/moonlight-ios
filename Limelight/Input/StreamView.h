@@ -30,6 +30,16 @@
 - (void) showOnScreenControls;
 - (OnScreenControlsLevel) getCurrentOscState;
 
+// Opens the on-screen keyboard, as the three-finger tap does. Does nothing
+// while it is open.
+- (void) showKeyboard;
+
+#if !TARGET_OS_TV
+// Shows the on-screen controls at level for the rest of the stream, without
+// changing settings. Auto follows the connected gamepads, as at stream start.
+- (void) setOnScreenControlsLevel:(OnScreenControlsLevel)level;
+#endif
+
 #if !TARGET_OS_TV
 - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
 #endif

@@ -281,10 +281,10 @@ struct ConnectingView: View {
                                                          lineJoin: .round))
                 .frame(width: 22, height: 22)
                 .accessibilityHidden(true)
-            // The left-edge swipe ends the stream (StreamFrameViewController's
-            // edgeSwiped), so the tip says that rather than the mockup's
-            // stream menu, which does not exist yet.
-            Text("Tip: swipe in from the left edge at any time to disconnect from your PC.")
+            // Once the stream runs, the left-edge swipe opens the stream menu
+            // (StreamFrameViewController's edgeSwiped). Until then it cancels,
+            // like the Cancel button above.
+            Text("Tip: once the stream starts, swipe in from the left edge to open the stream menu.")
                 .font(.system(size: 14))
                 // 14 pt text on a 19 pt line, as in the mockup.
                 .lineSpacing(2)

@@ -58,6 +58,19 @@ final class MoonlightUI: NSObject {
         hostingController(rootView: ConnectingView(state: state, onCancel: onCancel))
     }
 
+    /// The stream menu, showing `state` and acting through `delegate`.
+    ///
+    /// Like the connecting screen, the caller adds the returned controller as
+    /// a child covering its stream view, and removes it when `delegate` is
+    /// asked to close the menu.
+    ///
+    /// - Parameter delegate: Held weakly; it is expected to own the controller.
+    @objc(streamMenuViewControllerWithState:delegate:)
+    static func streamMenuViewController(state: StreamMenuState,
+                                         delegate: StreamMenuDelegate) -> UIViewController {
+        hostingController(rootView: StreamMenuView(state: state, delegate: delegate))
+    }
+
     /// Hosts `rootView` as a sheet that draws its own scrim over the screen
     /// that presents it.
     private static func sheetController<Content: View>(rootView: Content) -> UIHostingController<Content> {
