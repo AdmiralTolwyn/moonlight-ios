@@ -326,18 +326,6 @@ struct StreamMenuView: View {
         .clipShape(groupShape)
     }
 
-    /// The levels the settings offer, in their order.
-    private static let onScreenControlsLevels: [OnScreenControlsLevel] = [.off, .auto, .simple, .full]
-
-    private static func name(of level: Int) -> String {
-        switch OnScreenControlsLevel(rawValue: level) {
-        case .auto: return "Auto"
-        case .simple: return "Simple"
-        case .full: return "Full"
-        default: return "Off"
-        }
-    }
-
     @ViewBuilder
     private var onScreenControlsRow: some View {
         if state.onScreenControlsAvailable {
@@ -345,14 +333,14 @@ struct StreamMenuView: View {
                 Picker("On-screen controls", selection: Binding(
                     get: { state.onScreenControlsLevel },
                     set: { delegate?.streamMenuSetOnScreenControlsLevel($0) })) {
-                    ForEach(Self.onScreenControlsLevels, id: \.rawValue) { level in
-                        Text(Self.name(of: level.rawValue)).tag(level.rawValue)
+                    ForEach(OnScreenControlsLevel.choices, id: \.rawValue) { level in
+                        Text(OnScreenControlsLevel.name(of: level.rawValue)).tag(level.rawValue)
                     }
                 }
             } label: {
                 MenuRow(icon: "gamecontroller",
                         title: "On-screen controls",
-                        value: Self.name(of: state.onScreenControlsLevel))
+                        value: OnScreenControlsLevel.name(of: state.onScreenControlsLevel))
             }
         } else {
             // Explained rather than hidden, so the item is where people
@@ -361,7 +349,7 @@ struct StreamMenuView: View {
                     iconColor: Theme.pendingLabel,
                     title: "On-screen controls",
                     titleColor: Theme.pendingLabel,
-                    subtitle: "Off in Touchscreen mode",
+                    subtitle: OnScreenControlsLevel.unavailableInTouchscreenMode,
                     value: "Off")
                 .accessibilityElement(children: .combine)
         }
