@@ -36,6 +36,10 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     float accumulatedScrollX;
     float accumulatedScrollY;
     
+    // GCMouse buttons (BUTTON_* bits) the host was told are pressed, so that
+    // suspending input can release them
+    int _pressedMouseButtons;
+    
     OnScreenControls *_osc;
     Controller *_oscController;
     
@@ -119,6 +123,9 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                             controller.lastAccelSample = accelSample;
                             
                             // Convert g to m/s^2
+                            if (self.inputSuspended) {
+                                return;
+                            }
                             LiSendControllerMotionEvent((uint8_t)controllerNumber,
                                                         LI_MOTION_TYPE_ACCEL,
                                                         accelSample.x * -9.80665f,
@@ -149,6 +156,9 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                             controller.lastGyroSample = gyroSample;
                             
                             // Convert rad/s to deg/s
+                            if (self.inputSuspended) {
+                                return;
+                            }
                             LiSendControllerMotionEvent((uint8_t)controllerNumber,
                                                         LI_MOTION_TYPE_GYRO,
                                                         gyroSample.x * 57.2957795f,
@@ -352,6 +362,13 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                 leftStickY = MAX_MAGNITUDE(leftStickY, controller.mergedWithController.lastLeftStickY);
                 rightStickX = MAX_MAGNITUDE(rightStickX, controller.mergedWithController.lastRightStickX);
                 rightStickY = MAX_MAGNITUDE(rightStickY, controller.mergedWithController.lastRightStickY);
+            }
+            
+            // While input is suspended the host sees the gamepad at rest
+            if (self.inputSuspended) {
+                buttonFlags = 0;
+                leftTrigger = rightTrigger = 0;
+                leftStickX = leftStickY = rightStickX = rightStickY = 0;
             }
             
             // Player 1 is always present for OSC
@@ -649,7 +666,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     if ((context.lastX || context.lastY) && (!touch.xAxis.value && !touch.yAxis.value)) {
         LiSendControllerTouchEvent(controller.playerIndex, LI_TOUCH_EVENT_UP, index, normalizedX, normalizedY, 1.0f);
     }
-    else if (touch.xAxis.value || touch.yAxis.value) {
+    else if ((touch.xAxis.value || touch.yAxis.value) && !self.inputSuspended) {
         // If we went from no touch to a touch, generate a touch down event
         if (!context.lastX && !context.lastY) {
             LiSendControllerTouchEvent(controller.playerIndex, LI_TOUCH_EVENT_DOWN, index, normalizedX, normalizedY, 1.0f);
@@ -829,6 +846,46 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     }
 }
 
+// Sends a GCMouse button change, except a press while input is suspended.
+// Releases always go through, so nothing stays held on the host.
+-(void) sendMouseButton:(int)button pressed:(BOOL)pressed {
+    int bit = 1 << button;
+    if (pressed) {
+        if (self.inputSuspended) {
+            return;
+        }
+        _pressedMouseButtons |= bit;
+        LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, button);
+    }
+    else if (_pressedMouseButtons & bit) {
+        _pressedMouseButtons &= ~bit;
+        LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, button);
+    }
+}
+
+-(void) setInputSuspended:(BOOL)inputSuspended {
+    if (_inputSuspended == inputSuspended) {
+        return;
+    }
+    _inputSuspended = inputSuspended;
+    
+    if (inputSuspended) {
+        // Release the mouse buttons the host holds
+        for (int button = BUTTON_LEFT; button <= BUTTON_X2; button++) {
+            [self sendMouseButton:button pressed:NO];
+        }
+    }
+    
+    // Each gamepad (and the on-screen controls' one) reports again: at rest
+    // while suspended, its real state after
+    for (Controller* controller in [_controllers allValues]) {
+        [self updateFinished:controller];
+    }
+    if (_oscController != nil) {
+        [self updateFinished:_oscController];
+    }
+}
+
 -(void) unregisterMouseCallbacks:(GCMouse*)mouse API_AVAILABLE(ios(14.0)) {
     mouse.mouseInput.mouseMovedHandler = nil;
     
@@ -854,7 +911,11 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
         short truncatedDeltaX = (short)self->accumulatedDeltaX;
         short truncatedDeltaY = (short)self->accumulatedDeltaY;
         
-        if (truncatedDeltaX != 0 || truncatedDeltaY != 0) {
+        if (self.inputSuspended) {
+            // Movement while suspended is dropped, not saved up
+            self->accumulatedDeltaX = self->accumulatedDeltaY = 0;
+        }
+        else if (truncatedDeltaX != 0 || truncatedDeltaY != 0) {
             LiSendMouseMoveEvent(truncatedDeltaX, truncatedDeltaY);
             
             self->accumulatedDeltaX -= truncatedDeltaX;
@@ -863,24 +924,24 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     };
     
     mouse.mouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-        LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+        [self sendMouseButton:BUTTON_LEFT pressed:pressed];
     };
     mouse.mouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-        LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_MIDDLE);
+        [self sendMouseButton:BUTTON_MIDDLE pressed:pressed];
     };
     mouse.mouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-        LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_RIGHT);
+        [self sendMouseButton:BUTTON_RIGHT pressed:pressed];
     };
     
     if (mouse.mouseInput.auxiliaryButtons != nil) {
         if (mouse.mouseInput.auxiliaryButtons.count >= 1) {
             mouse.mouseInput.auxiliaryButtons[0].pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-                LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_X1);
+                [self sendMouseButton:BUTTON_X1 pressed:pressed];
             };
         }
         if (mouse.mouseInput.auxiliaryButtons.count >= 2) {
             mouse.mouseInput.auxiliaryButtons[1].pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-                LiSendMouseButtonEvent(pressed ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_X2);
+                [self sendMouseButton:BUTTON_X2 pressed:pressed];
             };
         }
     }

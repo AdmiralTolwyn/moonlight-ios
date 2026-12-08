@@ -50,4 +50,12 @@
 
 -(NSUInteger) getConnectedGamepadCount;
 
+// While YES, gamepads, GCMouse mice and controller touchpads and motion send
+// nothing new to the host: gamepads report a neutral state, and only releases
+// of mouse buttons pressed before get through. Setting it releases what is
+// held; clearing it sends each gamepad's current state again. The stream menu
+// sets it while it is open.
+// Read and set on the main queue, where the GameController handlers run.
+@property (nonatomic) BOOL inputSuspended;
+
 @end

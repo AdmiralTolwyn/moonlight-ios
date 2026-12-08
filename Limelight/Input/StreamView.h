@@ -34,6 +34,12 @@
 // while it is open.
 - (void) showKeyboard;
 
+// While YES, nothing new from a hardware keyboard, Citrix X1 mouse or (through
+// ControllerSupport's inputSuspended) gamepad or GCMouse reaches the host;
+// releases still do. Setting it also closes the on-screen keyboard. The stream
+// menu sets it while it is open; touches are held back by the menu itself.
+@property (nonatomic) BOOL inputSuspended;
+
 #if !TARGET_OS_TV
 // Shows the on-screen controls at level for the rest of the stream, without
 // changing settings. Auto follows the connected gamepads, as at stream start.

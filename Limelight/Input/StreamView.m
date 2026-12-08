@@ -391,8 +391,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
         if ([[event allTouches] count] == 3) {
             if (isInputingText) {
                 Log(LOG_D, @"Closing the keyboard");
-                [keyInputField resignFirstResponder];
-                isInputingText = false;
+                [self hideKeyboard];
             } else {
                 [self showKeyboard];
             }
@@ -435,6 +434,19 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     isInputingText = true;
 }
 
+- (void)hideKeyboard {
+    [keyInputField resignFirstResponder];
+    isInputingText = false;
+}
+
+- (void)setInputSuspended:(BOOL)inputSuspended {
+    _inputSuspended = inputSuspended;
+    if (inputSuspended && isInputingText) {
+        [self hideKeyboard];
+    }
+    controllerSupport.inputSuspended = inputSuspended;
+}
+
 - (UIBarButtonItem *)createButtonWithImageNamed:(NSString *)imageName backgroundColor:(UIColor *)backgroundColor target:(id)target action:(SEL)action keyCode:(NSInteger)keyCode isToggleable:(BOOL)isToggleable {
     UIImage *image = [UIImage imageNamed:imageName];
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -470,8 +482,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
     short keyCode = [objc_getAssociatedObject(sender, "keyCode") shortValue];
     // Close keyboard if done button clicked
     if (!keyCode) {
-        [keyInputField resignFirstResponder];
-        isInputingText = false;
+        [self hideKeyboard];
     }
     else {
         // Send key press event using keyCode parameter, toggle if necessary
@@ -592,6 +603,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
     BOOL handled = NO;
+    
+    // Key presses are held back while input is suspended; their releases
+    // (pressesEnded:) still go through
+    if (_inputSuspended) {
+        [super pressesBegan:presses withEvent:event];
+        return;
+    }
     
     if (@available(iOS 13.4, tvOS 13.4, *)) {
         for (UIPress* press in presses) {
@@ -955,6 +973,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 }
 
 - (void)mouseDidMoveWithIdentifier:(NSUUID * _Nonnull)identifier deltaX:(int16_t)deltaX deltaY:(int16_t)deltaY {
+    if (_inputSuspended) {
+        return;
+    }
     accumulatedMouseDeltaX += deltaX / X1_MOUSE_SPEED_DIVISOR;
     accumulatedMouseDeltaY += deltaY / X1_MOUSE_SPEED_DIVISOR;
     
@@ -985,6 +1006,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 }
 
 - (void)mouseDownWithIdentifier:(NSUUID * _Nonnull)identifier button:(enum X1MouseButton)button {
+    if (_inputSuspended) {
+        return;
+    }
     LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, [self buttonFromX1ButtonCode:button]);
 }
 
@@ -993,6 +1017,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
 }
 
 - (void)wheelDidScrollWithIdentifier:(NSUUID * _Nonnull)identifier deltaZ:(int8_t)deltaZ {
+    if (_inputSuspended) {
+        return;
+    }
     LiSendScrollEvent(deltaZ);
 }
 

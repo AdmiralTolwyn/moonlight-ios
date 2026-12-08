@@ -534,6 +534,10 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
     [UIView animateWithDuration:0.2 animations:^{
         menu.view.alpha = 1;
     }];
+    
+    // The menu covers the stream for touches; hardware input is held back
+    // too, and a locked mouse pointer is freed so it can use the menu
+    [self updateStreamMenuInput];
 }
 
 - (void)streamMenuClose {
@@ -545,6 +549,7 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
     Log(LOG_I, @"Closing the stream menu");
     _streamMenuController = nil;
     _streamMenuState = nil;
+    [self updateStreamMenuInput];
     
     [menu willMoveToParentViewController:nil];
     // Stop taking touches at once, so the stream gets them during the fade
@@ -555,6 +560,14 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
         [menu.view removeFromSuperview];
         [menu removeFromParentViewController];
     }];
+}
+
+// Suspends the stream's input and unlocks the pointer while the menu is open
+- (void)updateStreamMenuInput {
+    _streamView.inputSuspended = _streamMenuController != nil;
+    if (@available(iOS 14.0, *)) {
+        [self setNeedsUpdateOfPrefersPointerLocked];
+    }
 }
 
 - (void)streamMenuDisconnect {
@@ -1025,8 +1038,9 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
 - (BOOL)prefersPointerLocked {
     // Pointer lock breaks the UIKit mouse APIs, which is a problem because
     // GCMouse is horribly broken on iOS 14.0 for certain mice. Only lock
-    // the cursor if there is a GCMouse present.
-    return [GCMouse mice].count > 0;
+    // the cursor if there is a GCMouse present. The stream menu needs the
+    // pointer, so it is free while the menu is open.
+    return _streamMenuController == nil && [GCMouse mice].count > 0;
 }
 #endif
 
