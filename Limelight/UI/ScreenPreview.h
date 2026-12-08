@@ -11,8 +11,10 @@
 /// seen in the simulator without a PC. Launch with the argument pair
 /// `-MoonlightUIPreview <Screen>`, where Screen is `Pairing`, `Connecting`,
 /// `StreamMenu`, `StreamMenuQuit` (the stream menu asking to confirm Quit),
-/// `Apps` (the app library) or `AppsHidden` (the app library showing hidden
-/// apps).
+/// `Apps` (the app library), `AppsHidden` (the app library showing hidden
+/// apps), `Hosts` (the Computers list with the mockup's four hosts),
+/// `HostsWake` (its wake-sent, MAC-unknown and checking cards) or
+/// `HostsEmpty` (no hosts yet).
 ///
 /// Two more screens are the real-screen hook: `RealHosts` (the computers)
 /// and `RealApps` (the app library of the first sample host). They run the

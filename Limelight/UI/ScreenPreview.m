@@ -49,6 +49,14 @@ static StreamMenuPreviewDelegate* streamMenuPreviewDelegate;
 // The library holds its delegate weakly
 static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
 
+// Stands in for MainFrameViewController behind the Computers preview: the
+// actions are logged.
+@interface ComputersPreviewDelegate : NSObject <ComputersDelegate>
+@end
+
+// The list holds its delegate weakly
+static ComputersPreviewDelegate* computersPreviewDelegate;
+
 @implementation ScreenPreview
 
 + (void)presentIfRequestedInScene:(UIWindowScene*)scene {
@@ -140,7 +148,71 @@ static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
     if ([screen isEqualToString:@"Apps"] || [screen isEqualToString:@"AppsHidden"]) {
         return [self appLibraryPreviewShowingHiddenApps:[screen isEqualToString:@"AppsHidden"]];
     }
+    if ([screen isEqualToString:@"Hosts"] || [screen isEqualToString:@"HostsWake"] || [screen isEqualToString:@"HostsEmpty"]) {
+        return [self computersPreviewForScreen:screen];
+    }
     return nil;
+}
+
+// Hosts: Main.dc.html's four hosts (running, idle, not paired, offline).
+// HostsWake: the states the mockup does not draw: a wake packet sent, a MAC
+// address unknown and a host still being checked. HostsEmpty: no hosts while
+// discovery looks for some.
++ (UIViewController*)computersPreviewForScreen:(NSString*)screen {
+    ComputersState* state = [[ComputersState alloc] init];
+    state.discovering = YES;
+    if ([screen isEqualToString:@"Hosts"]) {
+        state.cards = @[
+            [[ComputerCard alloc] initWithHostID:@"1" name:@"GAMING-PC" status:ComputerStatusOnline paired:YES
+                                  runningAppName:@"Desktop" address:@"192.168.1.42" wake:ComputerWakeAvailable],
+            [[ComputerCard alloc] initWithHostID:@"2" name:@"STUDIO-PC" status:ComputerStatusOnline paired:YES
+                                  runningAppName:nil address:@"192.168.1.57" wake:ComputerWakeAvailable],
+            [[ComputerCard alloc] initWithHostID:@"3" name:@"LIVING-ROOM" status:ComputerStatusOnline paired:NO
+                                  runningAppName:nil address:@"192.168.1.60" wake:ComputerWakeAvailable],
+            [[ComputerCard alloc] initWithHostID:@"4" name:@"OFFICE-PC" status:ComputerStatusOffline paired:YES
+                                  runningAppName:nil address:@"192.168.1.73" wake:ComputerWakeAvailable],
+        ];
+    }
+    else if ([screen isEqualToString:@"HostsWake"]) {
+        state.discovering = NO;
+        state.cards = @[
+            [[ComputerCard alloc] initWithHostID:@"1" name:@"MEDIA-PC" status:ComputerStatusChecking paired:YES
+                                  runningAppName:nil address:@"192.168.1.20" wake:ComputerWakeAvailable],
+            [[ComputerCard alloc] initWithHostID:@"2" name:@"NAS-PC" status:ComputerStatusOffline paired:YES
+                                  runningAppName:nil address:@"192.168.1.31" wake:ComputerWakeMacUnknown],
+            [[ComputerCard alloc] initWithHostID:@"3" name:@"OFFICE-PC" status:ComputerStatusOffline paired:YES
+                                  runningAppName:nil address:@"192.168.1.73" wake:ComputerWakeSent],
+        ];
+    }
+    computersPreviewDelegate = [[ComputersPreviewDelegate alloc] init];
+    
+    // MainFrameViewController shows the list below its navigation bar, with
+    // Add and Settings on the right
+    UIViewController* computers = [MoonlightUI computersViewControllerWithState:state delegate:computersPreviewDelegate];
+    computers.title = @"Computers";
+    computers.navigationItem.rightBarButtonItems = @[
+        [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gearshape"] style:UIBarButtonItemStylePlain target:nil action:nil],
+        [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"] style:UIBarButtonItemStylePlain target:nil action:nil],
+    ];
+    return [self previewNavigationControllerWithRoot:computers];
+}
+
+// A navigation controller with an opaque bar like MainFrameViewController's
+// (barStyle black, not translucent). The preview window lies over the app's
+// own window, which must not show through the bar or around the screen.
++ (UINavigationController*)previewNavigationControllerWithRoot:(UIViewController*)root {
+    UINavigationController* navigation = [[UINavigationController alloc] initWithRootViewController:root];
+    UINavigationBarAppearance* barAppearance = [[UINavigationBarAppearance alloc] init];
+    [barAppearance configureWithOpaqueBackground];
+    navigation.navigationBar.standardAppearance = barAppearance;
+    navigation.navigationBar.scrollEdgeAppearance = barAppearance;
+    navigation.navigationBar.compactAppearance = barAppearance;
+    navigation.navigationBar.barStyle = UIBarStyleBlack;
+    navigation.navigationBar.translucent = NO;
+    navigation.view.backgroundColor = [UIColor blackColor];
+    navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    navigation.modalPresentationStyle = UIModalPresentationFullScreen;
+    return navigation;
 }
 
 + (NSString*)requestedScreen {
@@ -261,23 +333,9 @@ static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
     // with the host name as the title
     UIViewController* library = [MoonlightUI appLibraryViewControllerWithState:state delegate:appLibraryPreviewDelegate];
     library.title = state.hostName;
-    library.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Settings" style:UIBarButtonItemStylePlain target:nil action:nil];
-    library.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Select New Host" style:UIBarButtonItemStylePlain target:nil action:nil];
-    UINavigationController* navigation = [[UINavigationController alloc] initWithRootViewController:library];
-    // An opaque bar like MainFrameViewController's (barStyle black, not
-    // translucent). The preview window lies over the app's own window, which
-    // must not show through the bar or around the library.
-    UINavigationBarAppearance* barAppearance = [[UINavigationBarAppearance alloc] init];
-    [barAppearance configureWithOpaqueBackground];
-    navigation.navigationBar.standardAppearance = barAppearance;
-    navigation.navigationBar.scrollEdgeAppearance = barAppearance;
-    navigation.navigationBar.compactAppearance = barAppearance;
-    navigation.navigationBar.barStyle = UIBarStyleBlack;
-    navigation.navigationBar.translucent = NO;
-    navigation.view.backgroundColor = [UIColor blackColor];
-    navigation.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    navigation.modalPresentationStyle = UIModalPresentationFullScreen;
-    return navigation;
+    library.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"chevron.left"] style:UIBarButtonItemStylePlain target:nil action:nil];
+    library.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gearshape"] style:UIBarButtonItemStylePlain target:nil action:nil];
+    return [self previewNavigationControllerWithRoot:library];
 }
 
 @end
@@ -351,6 +409,32 @@ static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
 - (void)appLibrarySetShowHiddenApps:(BOOL)show {
     self.state.showHiddenApps = show;
     [self showTiles];
+}
+
+@end
+
+@implementation ComputersPreviewDelegate
+
+- (void)computersDidTapHostWithID:(NSString*)hostID frame:(CGRect)frame {
+    Log(LOG_I, @"Computers preview: tapped %@ at %@", hostID, NSStringFromCGRect(frame));
+}
+
+- (void)computersResumeHostWithID:(NSString*)hostID {
+    Log(LOG_I, @"Computers preview: Resume on %@", hostID);
+}
+
+- (ActionMenu*)computersMenuForHostWithID:(NSString*)hostID {
+    // The menu comes from MainFrameViewController's host menu, which needs
+    // real hosts; the real-screen hook shows it. The sample has none.
+    return nil;
+}
+
+- (void)computersAddComputer {
+    Log(LOG_I, @"Computers preview: Add computer");
+}
+
+- (void)computersOpenSetupHelp {
+    Log(LOG_I, @"Computers preview: Setup help");
 }
 
 @end

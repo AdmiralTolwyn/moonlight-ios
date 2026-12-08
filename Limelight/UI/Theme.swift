@@ -97,6 +97,22 @@ enum Theme {
     /// Track of a switch that is on.
     static let switchOnTrack = Color(rgb: 0x248A3D)
 
+    /// Square behind the display glyph of a paired host that is online: the
+    /// accent, darkened.
+    static let accentIconBackground = Color(rgb: 0x2A2550)
+
+    /// Square behind the display glyph of an offline host.
+    static let offlineIconBackground = Color(rgb: 0x1F1F22)
+
+    /// A card or row while it is pressed.
+    static let pressedBackground = Color(rgb: 0x242427)
+
+    /// Line between the rows of a grouped list.
+    static let rowSeparator = Color(rgb: 0x38383A)
+
+    /// Dashed outline of an add row.
+    static let outline = Color(rgb: 0x636366)
+
     /// Smallest tappable height and width, from the Human Interface Guidelines.
     static let minimumTapTarget: CGFloat = 44
 

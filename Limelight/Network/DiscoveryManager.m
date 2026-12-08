@@ -213,6 +213,10 @@
     [_mdnsMan forgetHosts];
 }
 
+- (BOOL) isDiscovering {
+    return shouldDiscover;
+}
+
 - (void) startDiscovery {
     if (shouldDiscover) {
         return;

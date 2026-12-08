@@ -64,8 +64,14 @@ static MenuItemSink AlertMenuItemSink(UIAlertController* alert) {
 // same 1 s cycle (its REFRESH_CYCLE).
 static const NSTimeInterval kAppLibraryRefreshInterval = 1.0;
 
-// The SwiftUI app library calls back through AppLibraryDelegate
-@interface MainFrameViewController () <AppLibraryDelegate>
+// How often the Computers list reads the hosts again. Discovery changes a
+// host's state and running app in place without calling updateHosts, and
+// starts or stops without telling us; UIComputerView's tiles checked on a
+// 2 s cycle (its REFRESH_CYCLE).
+static const NSTimeInterval kComputersRefreshInterval = 2.0;
+
+// The SwiftUI app library and Computers list call back through their delegates
+@interface MainFrameViewController () <AppLibraryDelegate, ComputersDelegate>
 @end
 #endif
 
@@ -98,7 +104,10 @@ static const NSTimeInterval kAppLibraryRefreshInterval = 1.0;
     // The pairing UI: a SwiftUI sheet on iOS, an alert on tvOS
     UIViewController* _pairAlert;
     LoadingFrameViewController* _loadingFrame;
+#if TARGET_OS_TV
+    // The host list (UIComputerView tiles); the Computers list replaces it on iOS
     UIScrollView* hostScrollView;
+#endif
     FrontViewPosition currentPosition;
     NSArray* _sortedAppList;
     NSCache* _boxArtCache;
@@ -109,12 +118,23 @@ static const NSTimeInterval kAppLibraryRefreshInterval = 1.0;
     // The SwiftUI app library that shows the apps on iOS, and what it shows
     UIViewController* _appLibraryController;
     AppLibraryState* _appLibraryState;
-    // Invisible view put over a tapped tile, so the choice sheet that
-    // appClicked: can show anchors on the tile on iPad
-    UIView* _appTileAnchor;
+    // Invisible view put over a tapped app tile or host card, so a sheet that
+    // appClicked: or hostClicked:view: shows anchors on it on iPad
+    UIView* _tileAnchor;
     NSTimer* _appLibraryRefreshTimer;
     // View size the library's stream resolution was computed for
     CGSize _appLibraryStreamModeSize;
+    // The SwiftUI Computers list that shows the hosts on iOS, and what it shows
+    UIViewController* _computersController;
+    ComputersState* _computersState;
+    NSTimer* _computersRefreshTimer;
+    // Hosts (by uuid) that a card sent a wake packet to and that are still offline
+    NSMutableSet<NSString*>* _wakeSentHostIDs;
+    // Navigation bar items. Held strongly: updateNavigationItems takes them
+    // off the bar and puts them back as the screen changes.
+    UIBarButtonItem* _settingsItem;
+    UIBarButtonItem* _addItem;
+    UIBarButtonItem* _backItem;
 #endif
 #if DEBUG && !TARGET_OS_TV
     // The real-screen hook shows sample hosts in place of the saved ones
@@ -194,13 +214,13 @@ static NSMutableSet* hostList;
 
 - (void)disableUpButton {
 #if !TARGET_OS_TV
-    [self->_upButton setTitle:nil];
+    [self updateNavigationItems];
 #endif
 }
 
 - (void)enableUpButton {
 #if !TARGET_OS_TV
-    [self->_upButton setTitle:@"Select New Host"];
+    [self updateNavigationItems];
 #endif
 }
 
@@ -208,12 +228,19 @@ static NSMutableSet* hostList;
     if (_selectedHost != nil) {
         self.title = _selectedHost.name;
     }
+#if !TARGET_OS_TV
+    else {
+        // The list itself says whether it is still looking for hosts
+        self.title = @"Computers";
+    }
+#else
     else if ([hostList count] == 0) {
         self.title = @"Searching for PCs on your network...";
     }
     else {
         self.title = @"Select Host";
     }
+#endif
 }
 
 - (void)alreadyPaired {
@@ -382,7 +409,11 @@ static NSMutableSet* hostList;
     [self hideAppLibrary];
 #endif
     [self.collectionView reloadData];
+#if TARGET_OS_TV
     [self.view addSubview:hostScrollView];
+#else
+    [self showComputers];
+#endif
 }
 
 - (void) receivedAssetForApp:(TemporaryApp*)app {
@@ -1104,7 +1135,7 @@ static NSMutableSet* hostList;
         }
     }
     [self updateTitle];
-    [self.view addSubview:hostScrollView];
+    [self showComputers];
     return YES;
 }
 
@@ -1121,25 +1152,58 @@ static NSMutableSet* hostList;
 #if !TARGET_OS_TV
 #pragma mark - App library
 
-// The library is the collection view's backgroundView. This controller's root
-// view is the collection view, so a plain subview would sit in its scrolled
-// content and move with any scroll or content inset; the background view is
-// laid out to fill the visible bounds whatever the collection view does, and
-// sits below the host list that showHostSelectionView adds. The collection
-// view has no items on iOS, and its own scrolling is off while the library
-// shows, so its pan never competes with the library's scroll view. The
-// controller is a child of this one, so it gets appearance and trait changes.
-- (void)setUpAppLibrary {
+// Both SwiftUI screens, the Computers list and the app library, live in a
+// container that is the collection view's backgroundView. This controller's
+// root view is the collection view, so a plain subview would sit in its
+// scrolled content and move with any scroll or content inset; the background
+// view is laid out to fill the visible bounds whatever the collection view
+// does. The collection view has no items on iOS, so its own scrolling is
+// turned off for good and its pan never competes with the screens' scroll
+// views. Each screen has its own hosting controller, a child of this one so it
+// gets appearance and trait changes, rather than one root view switching
+// between them: each keeps its own state and delegate, and showing one hides
+// the other exactly where the host list and the app grid used to swap.
+- (void)setUpSwiftUIScreens {
+    UIView* container = [[UIView alloc] init];
+    self.collectionView.backgroundView = container;
+    self.collectionView.scrollEnabled = NO;
+    
+    _computersState = [[ComputersState alloc] init];
+    _computersController = [MoonlightUI computersViewControllerWithState:_computersState delegate:self];
+    [self embedSwiftUIScreen:_computersController inView:container];
+    _wakeSentHostIDs = [NSMutableSet set];
+    
     _appLibraryState = [[AppLibraryState alloc] init];
     _appLibraryController = [MoonlightUI appLibraryViewControllerWithState:_appLibraryState delegate:self];
-    [self addChildViewController:_appLibraryController];
-    _appLibraryController.view.hidden = YES;
-    self.collectionView.backgroundView = _appLibraryController.view;
-    [_appLibraryController didMoveToParentViewController:self];
+    [self embedSwiftUIScreen:_appLibraryController inView:container];
     
-    _appTileAnchor = [[UIView alloc] init];
-    _appTileAnchor.userInteractionEnabled = NO;
-    [_appLibraryController.view addSubview:_appTileAnchor];
+    _tileAnchor = [[UIView alloc] init];
+    _tileAnchor.userInteractionEnabled = NO;
+    [container addSubview:_tileAnchor];
+}
+
+// Adds controller's view to container, filling it and hidden until shown
+- (void)embedSwiftUIScreen:(UIViewController*)controller inView:(UIView*)container {
+    [self addChildViewController:controller];
+    controller.view.frame = container.bounds;
+    controller.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    controller.view.hidden = YES;
+    [container addSubview:controller.view];
+    [controller didMoveToParentViewController:self];
+}
+
+// Moves _tileAnchor over frame (window coordinates), or to the middle of the
+// screen when no frame is known yet, and returns it as the view to anchor on
+- (UIView*)tileAnchorAtWindowFrame:(CGRect)frame {
+    UIView* container = _tileAnchor.superview;
+    if (CGRectIsEmpty(frame)) {
+        // Anchor at the middle rather than at a corner
+        _tileAnchor.frame = CGRectMake(CGRectGetMidX(container.bounds), CGRectGetMidY(container.bounds), 1, 1);
+    }
+    else {
+        _tileAnchor.frame = [container convertRect:frame fromView:nil];
+    }
+    return _tileAnchor;
 }
 
 - (BOOL)isAppLibraryShown {
@@ -1161,7 +1225,6 @@ static NSMutableSet* hostList;
     
     if (![self isAppLibraryShown]) {
         _appLibraryController.view.hidden = NO;
-        self.collectionView.scrollEnabled = NO;
         [self updateAppLibraryStreamMode];
         [self updateAppLibraryRefreshTimer];
     }
@@ -1171,7 +1234,6 @@ static NSMutableSet* hostList;
 - (void)hideAppLibrary {
     [_appLibraryController.view endEditing:YES];
     _appLibraryController.view.hidden = YES;
-    self.collectionView.scrollEnabled = YES;
     [self updateAppLibraryRefreshTimer];
     
     // The next host starts with an empty search; drop this host's box art
@@ -1285,15 +1347,7 @@ static NSMutableSet* hostList;
         return;
     }
     
-    UIView* libraryView = _appLibraryController.view;
-    if (CGRectIsEmpty(frame)) {
-        // No frame known yet: anchor at the middle rather than at a corner
-        _appTileAnchor.frame = CGRectMake(CGRectGetMidX(libraryView.bounds), CGRectGetMidY(libraryView.bounds), 1, 1);
-    }
-    else {
-        _appTileAnchor.frame = [libraryView convertRect:frame fromView:nil];
-    }
-    [self appClicked:app view:_appTileAnchor];
+    [self appClicked:app view:[self tileAnchorAtWindowFrame:frame]];
 }
 
 - (void)appLibraryPerformAction:(AppLibraryAction)action appID:(NSString*)appID runningAppID:(NSString*)runningAppID {
@@ -1354,6 +1408,226 @@ static NSMutableSet* hostList;
 - (void)appLibrarySetShowHiddenApps:(BOOL)show {
     _showHiddenApps = show;
     [self updateAppsForHost:_selectedHost];
+}
+
+#pragma mark - Computers
+
+- (BOOL)areComputersShown {
+    return !_computersController.view.hidden;
+}
+
+// Called where the UIKit host list was added to the screen
+- (void)showComputers {
+    _computersController.view.hidden = NO;
+    [self updateComputers];
+    [self updateComputersRefreshTimer];
+}
+
+// Called where the UIKit host list was removed from the screen
+- (void)hideComputers {
+    _computersController.view.hidden = YES;
+    [self updateComputersRefreshTimer];
+}
+
+// Rebuilds the cards from hostList, in updateHosts' order. Called by
+// updateHosts and every kComputersRefreshInterval while the list shows.
+- (void)updateComputers {
+    NSArray<TemporaryHost*>* sortedHostList;
+    @synchronized (hostList) {
+        sortedHostList = [[hostList allObjects] sortedArrayUsingSelector:@selector(compareName:)];
+    }
+    NSMutableArray<ComputerCard*>* cards = [NSMutableArray arrayWithCapacity:sortedHostList.count];
+    for (TemporaryHost* host in sortedHostList) {
+        [cards addObject:[self computerCardForHost:host]];
+    }
+    if (![cards isEqualToArray:_computersState.cards]) {
+        _computersState.cards = cards;
+    }
+    
+    BOOL discovering = [_discMan isDiscovering];
+    if (discovering != _computersState.discovering) {
+        _computersState.discovering = discovering;
+    }
+}
+
+// What a card shows of host: only what Moonlight knows about it
+- (ComputerCard*)computerCardForHost:(TemporaryHost*)host {
+    ComputerStatus status;
+    switch (host.state) {
+        case StateOnline:
+            status = ComputerStatusOnline;
+            break;
+        case StateOffline:
+            status = ComputerStatusOffline;
+            break;
+        default:
+            status = ComputerStatusChecking;
+            break;
+    }
+    
+    // A sent wake packet is only news while the host is still offline
+    if (host.state != StateOffline && host.uuid != nil) {
+        [_wakeSentHostIDs removeObject:host.uuid];
+    }
+    ComputerWake wake;
+    if (![self canWakeHost:host]) {
+        wake = ComputerWakeMacUnknown;
+    }
+    else if (host.uuid != nil && [_wakeSentHostIDs containsObject:host.uuid]) {
+        wake = ComputerWakeSent;
+    }
+    else {
+        wake = ComputerWakeAvailable;
+    }
+    
+    // currentGame is only current while the host answers
+    TemporaryApp* runningApp = host.state == StateOnline ? [self findRunningApp:host] : nil;
+    
+    return [[ComputerCard alloc] initWithHostID:host.uuid ?: @""
+                                           name:host.name ?: @""
+                                         status:status
+                                         paired:host.pairState == PairStatePaired
+                                 runningAppName:runningApp.name
+                                        address:host.activeAddress ?: host.localAddress ?: host.address
+                                           wake:wake];
+}
+
+// Runs the host check while the list is on screen
+- (void)updateComputersRefreshTimer {
+    BOOL needed = [self areComputersShown] && self.view.window != nil;
+    if (needed && _computersRefreshTimer == nil) {
+        __weak MainFrameViewController* weakSelf = self;
+        _computersRefreshTimer = [NSTimer scheduledTimerWithTimeInterval:kComputersRefreshInterval repeats:YES block:^(NSTimer* timer) {
+            [weakSelf updateComputers];
+        }];
+    }
+    else if (!needed && _computersRefreshTimer != nil) {
+        [_computersRefreshTimer invalidate];
+        _computersRefreshTimer = nil;
+    }
+}
+
+- (TemporaryHost*)hostWithID:(NSString*)hostID {
+    @synchronized (hostList) {
+        for (TemporaryHost* host in hostList) {
+            if ([host.uuid isEqualToString:hostID]) {
+                return host;
+            }
+        }
+    }
+    return nil;
+}
+
+// An offline card sends a wake packet and then says so; tapped again, it
+// sends another. With the MAC address unknown it shows the host menu's Wake
+// PC alert, which says so too. Any other card does what tapping the host's
+// UIKit tile did: open the library, start pairing, or (still checking) show
+// the host menu.
+- (void)computersDidTapHostWithID:(NSString*)hostID frame:(CGRect)frame {
+    TemporaryHost* host = [self hostWithID:hostID];
+    if (host == nil) {
+        return;
+    }
+    
+    if (host.state == StateOffline) {
+        SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"Wake-on-LAN")
+        if ([self sendWakeOnLanToHost:host]) {
+            [_wakeSentHostIDs addObject:host.uuid];
+            [self updateComputers];
+        }
+        else {
+            [self wakeHostShowingResult:host];
+        }
+        return;
+    }
+    
+    [self hostClicked:host view:[self tileAnchorAtWindowFrame:frame]];
+}
+
+// Resume on a card: the app library's Resume path for the app host runs
+- (void)computersResumeHostWithID:(NSString*)hostID {
+    SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"Resume")
+    TemporaryHost* host = [self hostWithID:hostID];
+    TemporaryApp* runningApp = [self findRunningApp:host];
+    if (runningApp == nil) {
+        return;
+    }
+    
+    [self prepareForAppAction];
+    [self launchOrResumeApp:runningApp runningApp:runningApp];
+}
+
+// The host menu from hostMenuForHost:, as SwiftUI items. hostLongClicked:
+// runs nothing before its alert, so neither do they.
+- (ActionMenu*)computersMenuForHostWithID:(NSString*)hostID {
+    TemporaryHost* host = [self hostWithID:hostID];
+    if (host == nil) {
+        return nil;
+    }
+    
+    // View All Apps passes it to hostClicked:view:, which only needs a view
+    UIView* anchor = _tileAnchor;
+    __weak MainFrameViewController* weakSelf = self;
+    return [self actionMenuWithPrelude:^{
+    } build:^NSString*(MenuItemSink addItem) {
+        return [weakSelf hostMenuForHost:host view:anchor addItem:addItem];
+    }];
+}
+
+- (void)computersAddComputer {
+    [self addHostClicked];
+}
+
+- (void)computersOpenSetupHelp {
+    [Utils launchUrl:troubleshootingUrl];
+}
+
+#pragma mark - Navigation bar
+
+// The items both screens use, made once. The storyboard's Settings item is
+// kept (with its target) and gets a glyph; its up button gives way to a
+// back control.
+- (void)setUpNavigationItems {
+    _settingsItem = _settingsButton;
+    _settingsItem.title = nil;
+    _settingsItem.image = [UIImage systemImageNamed:@"gearshape"];
+    _settingsItem.accessibilityLabel = @"Settings";
+    
+    _addItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"plus"]
+                                                style:UIBarButtonItemStylePlain
+                                               target:self
+                                               action:@selector(addHostClicked)];
+    _addItem.accessibilityLabel = @"Add computer";
+    
+    // A chevron and a word, like a system back button; this screen has no
+    // navigation stack to give it one
+    UIButtonConfiguration* backConfiguration = [UIButtonConfiguration plainButtonConfiguration];
+    backConfiguration.title = @"Computers";
+    backConfiguration.image = [UIImage systemImageNamed:@"chevron.left"
+                                      withConfiguration:[UIImageSymbolConfiguration configurationWithWeight:UIImageSymbolWeightSemibold]];
+    backConfiguration.imagePadding = 4;
+    __weak MainFrameViewController* weakSelf = self;
+    UIButton* backButton = [UIButton buttonWithConfiguration:backConfiguration primaryAction:[UIAction actionWithHandler:^(UIAction* action) {
+        [weakSelf showHostSelectionView];
+    }]];
+    backButton.accessibilityLabel = @"Computers";
+    backButton.accessibilityHint = @"Goes back to all computers";
+    _backItem = [[UIBarButtonItem alloc] initWithCustomView:backButton];
+    _backItem.accessibilityLabel = @"Computers";
+}
+
+// The Computers list has Add and Settings on the right; the app library has
+// the way back on the left and Settings on the right
+- (void)updateNavigationItems {
+    if (_selectedHost != nil) {
+        self.navigationItem.leftBarButtonItem = _backItem;
+        self.navigationItem.rightBarButtonItems = @[_settingsItem];
+    }
+    else {
+        self.navigationItem.leftBarButtonItem = nil;
+        // The first item is the rightmost
+        self.navigationItem.rightBarButtonItems = @[_settingsItem, _addItem];
+    }
 }
 
 - (void)revealController:(SWRevealViewController *)revealController didMoveToPosition:(FrontViewPosition)position {
@@ -1419,19 +1693,23 @@ static NSMutableSet* hostList;
     [super viewSafeAreaInsetsDidChange];
     
     [self adjustScrollViewForSafeArea:self.collectionView];
+#if TARGET_OS_TV
     [self adjustScrollViewForSafeArea:self->hostScrollView];
+#endif
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
 
-    // Our view can change size (like when an iPhone Duo is folded or unfolded),
-    // so keep the host list sized to it and lay the hosts out again if it changes.
+#if TARGET_OS_TV
+    // Our view can change size, so keep the host list sized to it and lay the
+    // hosts out again if it changes. The Computers list on iOS lays itself out.
     CGRect hostFrame = CGRectMake(0, self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height, self.view.frame.size.width, self.view.frame.size.height / 2);
     if (hostScrollView != nil && !CGSizeEqualToSize(hostScrollView.frame.size, hostFrame.size)) {
         hostScrollView.frame = hostFrame;
         [self updateHosts];
     }
+#endif
 
 #if !TARGET_OS_TV
     // The display, and so a match-display resolution, can change with the size
@@ -1450,9 +1728,9 @@ static NSMutableSet* hostList;
     [_settingsButton setTarget:self.revealViewController];
     [_settingsButton setAction:@selector(revealToggle:)];
     
-    // Set the host name button action. When it's tapped, it'll show the host selection view.
-    [_upButton setTarget:self];
-    [_upButton setAction:@selector(showHostSelectionView)];
+    // Add, Settings and the way back to the computers; disableUpButton puts
+    // the Computers list's items on the bar
+    [self setUpNavigationItems];
     [self disableUpButton];
     
     // Set the gesture
@@ -1505,10 +1783,12 @@ static NSMutableSet* hostList;
     
     _boxArtCache = [[NSCache alloc] init];
         
+#if TARGET_OS_TV
     hostScrollView = [[ComputerScrollView alloc] init];
     hostScrollView.frame = CGRectMake(0, self.navigationController.navigationBar.frame.origin.y + self.navigationController.navigationBar.frame.size.height, self.view.frame.size.width, self.view.frame.size.height / 2);
     [hostScrollView setShowsHorizontalScrollIndicator:NO];
     hostScrollView.delaysContentTouches = NO;
+#endif
     
     self.collectionView.delaysContentTouches = NO;
     self.collectionView.allowsMultipleSelection = NO;
@@ -1522,7 +1802,7 @@ static NSMutableSet* hostList;
 #endif
     
 #if !TARGET_OS_TV
-    [self setUpAppLibrary];
+    [self setUpSwiftUIScreens];
 #endif
     
     [self retrieveSavedHosts];
@@ -1539,7 +1819,11 @@ static NSMutableSet* hostList;
     }
     else {
         [self updateTitle];
+#if TARGET_OS_TV
         [self.view addSubview:hostScrollView];
+#else
+        [self showComputers];
+#endif
     }
 }
 
@@ -1657,6 +1941,7 @@ static NSMutableSet* hostList;
     // known now
     [self updateAppLibraryStreamMode];
     [self updateAppLibraryRefreshTimer];
+    [self updateComputersRefreshTimer];
 #endif
     
     [[NSNotificationCenter defaultCenter] addObserver: self
@@ -1700,8 +1985,9 @@ static NSMutableSet* hostList;
     [_boxArtCache removeAllObjects];
     
 #if !TARGET_OS_TV
-    // Stops the running-app check while we're off screen
+    // Stops the running-app and host checks while we're off screen
     [self updateAppLibraryRefreshTimer];
+    [self updateComputersRefreshTimer];
 #endif
     
     // Remove our lifetime observers to avoid triggering them
@@ -1794,18 +2080,22 @@ static NSMutableSet* hostList;
 
 - (void)updateHosts {
     Log(LOG_I, @"Updating hosts...");
+#if TARGET_OS_TV
     [[hostScrollView subviews] makeObjectsPerformSelector:@selector(removeFromSuperview)];
     UIComputerView* addComp = [[UIComputerView alloc] initForAddWithCallback:self];
     UIComputerView* compView;
     float prevEdge = -1;
+#endif
     @synchronized (hostList) {
         // Sort the host list in alphabetical order
         NSArray* sortedHostList = [[hostList allObjects] sortedArrayUsingSelector:@selector(compareName:)];
         for (TemporaryHost* comp in sortedHostList) {
+#if TARGET_OS_TV
             compView = [[UIComputerView alloc] initWithComputer:comp andCallback:self];
             compView.center = CGPointMake([self getCompViewX:compView addComp:addComp prevEdge:prevEdge], hostScrollView.frame.size.height / 2);
             prevEdge = compView.frame.origin.x + compView.frame.size.width;
             [hostScrollView addSubview:compView];
+#endif
             
             // Start jobs to decode the box art in advance
             for (TemporaryApp* app in comp.appList) {
@@ -1822,21 +2112,20 @@ static NSMutableSet* hostList;
     // Update the title in case we now have a PC
     [self updateTitle];
     
+#if TARGET_OS_TV
     prevEdge = [self getCompViewX:addComp addComp:addComp prevEdge:prevEdge];
     addComp.center = CGPointMake(prevEdge, hostScrollView.frame.size.height / 2);
     
     [hostScrollView addSubview:addComp];
     [hostScrollView setContentSize:CGSizeMake(prevEdge + addComp.frame.size.width, hostScrollView.frame.size.height)];
+#else
+    [self updateComputers];
+#endif
 }
 
-- (float) getCompViewX:(UIComputerView*)comp addComp:(UIComputerView*)addComp prevEdge:(float)prevEdge {
-    float padding;
-    
 #if TARGET_OS_TV
-    padding = 100;
-#else
-    padding = addComp.frame.size.width / 2;
-#endif
+- (float) getCompViewX:(UIComputerView*)comp addComp:(UIComputerView*)addComp prevEdge:(float)prevEdge {
+    float padding = 100;
     
     if (prevEdge == -1) {
         return hostScrollView.frame.origin.x + comp.frame.size.width / 2 + padding;
@@ -1844,6 +2133,7 @@ static NSMutableSet* hostList;
         return prevEdge + comp.frame.size.width / 2 + padding;
     }
 }
+#endif
 
 // This function forces immediate decoding of the UIImage, rather
 // than the default lazy decoding that results in janky scrolling.
@@ -1911,7 +2201,11 @@ static NSMutableSet* hostList;
         _sortedAppList = visibleAppList;
     }
     
+#if TARGET_OS_TV
     [hostScrollView removeFromSuperview];
+#else
+    [self hideComputers];
+#endif
     [self.collectionView reloadData];
 #if !TARGET_OS_TV
     [self showAppLibrary];
@@ -1987,13 +2281,26 @@ static NSMutableSet* hostList;
 #endif
 
 - (void) disableNavigation {
-    self.navigationController.navigationBar.topItem.rightBarButtonItem.enabled = NO;
-    self.navigationController.navigationBar.topItem.leftBarButtonItem.enabled = NO;
+    [self setNavigationItemsEnabled:NO];
 }
 
 - (void) enableNavigation {
-    self.navigationController.navigationBar.topItem.rightBarButtonItem.enabled = YES;
-    self.navigationController.navigationBar.topItem.leftBarButtonItem.enabled = YES;
+    [self setNavigationItemsEnabled:YES];
+}
+
+// Every bar item, since the Computers list has two on the right, and the
+// control inside a custom-view item, which the item's own flag leaves alone
+- (void)setNavigationItemsEnabled:(BOOL)enabled {
+    UINavigationItem* topItem = self.navigationController.navigationBar.topItem;
+    NSMutableArray<UIBarButtonItem*>* items = [NSMutableArray array];
+    [items addObjectsFromArray:topItem.leftBarButtonItems ?: @[]];
+    [items addObjectsFromArray:topItem.rightBarButtonItems ?: @[]];
+    for (UIBarButtonItem* item in items) {
+        item.enabled = enabled;
+        if ([item.customView isKindOfClass:[UIControl class]]) {
+            ((UIControl*)item.customView).enabled = enabled;
+        }
+    }
 }
 
 #if TARGET_OS_TV

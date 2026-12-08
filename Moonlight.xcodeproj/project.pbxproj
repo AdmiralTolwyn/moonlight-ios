@@ -104,6 +104,7 @@
 		69160051B7743B85CBA956DC /* StreamMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9975B1FF1901872A7C409081 /* StreamMenuView.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* AppLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4B3A2918070F6E5D4C3B2A /* AppLibraryView.swift */; };
 		A5C10E1D2B3F4A5E6C7D8E01 /* ActionMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C10E1D2B3F4A5E6C7D8E02 /* ActionMenu.swift */; };
+		C0FFEE5A1B2C3D4E5F600001 /* ComputersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE5A1B2C3D4E5F600002 /* ComputersView.swift */; };
 		E5619A822513702586EAE80F /* ScreenPreview.m in Sources */ = {isa = PBXBuildFile; fileRef = 1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */; };
 		FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = FB290D0519B2C406004C83CF /* Limelight.xcdatamodeld */; };
 		FB290D0919B2C406004C83CF /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FB290D0819B2C406004C83CF /* Images.xcassets */; };
@@ -257,6 +258,7 @@
 		9975B1FF1901872A7C409081 /* StreamMenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamMenuView.swift; sourceTree = "<group>"; };
 		5C4B3A2918070F6E5D4C3B2A /* AppLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLibraryView.swift; sourceTree = "<group>"; };
 		A5C10E1D2B3F4A5E6C7D8E02 /* ActionMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionMenu.swift; sourceTree = "<group>"; };
+		C0FFEE5A1B2C3D4E5F600002 /* ComputersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputersView.swift; sourceTree = "<group>"; };
 		955C7F54D7572CED402D3630 /* ScreenPreview.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ScreenPreview.h; sourceTree = "<group>"; };
 		1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ScreenPreview.m; sourceTree = "<group>"; };
 		FB290D0619B2C406004C83CF /* Limelight.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = Limelight.xcdatamodel; sourceTree = "<group>"; };
@@ -616,6 +618,7 @@
 				9975B1FF1901872A7C409081 /* StreamMenuView.swift */,
 				5C4B3A2918070F6E5D4C3B2A /* AppLibraryView.swift */,
 				A5C10E1D2B3F4A5E6C7D8E02 /* ActionMenu.swift */,
+				C0FFEE5A1B2C3D4E5F600002 /* ComputersView.swift */,
 				955C7F54D7572CED402D3630 /* ScreenPreview.h */,
 				1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */,
 			);
@@ -938,6 +941,7 @@
 				69160051B7743B85CBA956DC /* StreamMenuView.swift in Sources */,
 				A1B2C3D4E5F60718293A4B5C /* AppLibraryView.swift in Sources */,
 				A5C10E1D2B3F4A5E6C7D8E01 /* ActionMenu.swift in Sources */,
+				C0FFEE5A1B2C3D4E5F600001 /* ComputersView.swift in Sources */,
 				E5619A822513702586EAE80F /* ScreenPreview.m in Sources */,
 				FB9AFD401A7E127D00872C98 /* AppListResponse.m in Sources */,
 				FB89463419F646E200339C8A /* Utils.m in Sources */,
