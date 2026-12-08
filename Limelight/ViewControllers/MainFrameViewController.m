@@ -41,6 +41,23 @@
 
 #include <Limelight.h>
 
+// Receives one entry of a menu: its title, an SF Symbol for the SwiftUI
+// context menu (UIAlertController shows none), whether it is destructive, and
+// what it does. The app menu is built once through it, for its UIKit alert
+// and for the SwiftUI context menu.
+typedef void (^MenuItemSink)(NSString* title, NSString* systemImage, BOOL destructive, void (^handler)(void));
+
+// A MenuItemSink that adds each entry to alert as an action
+static MenuItemSink AlertMenuItemSink(UIAlertController* alert) {
+    return ^(NSString* title, NSString* systemImage, BOOL destructive, void (^handler)(void)) {
+        [alert addAction:[UIAlertAction actionWithTitle:title
+                                                  style:destructive ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction* action) {
+            handler();
+        }]];
+    };
+}
+
 #if !TARGET_OS_TV
 // How often the app library checks which app the host runs. Discovery updates
 // it in the background without telling us; UIAppView's tiles checked on the
@@ -897,16 +914,15 @@ static NSMutableSet* hostList;
 #endif
 }
 
-- (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
-    Log(LOG_D, @"Long clicked app: %@", app.name);
-    
-    [self prepareForAppAction];
-
-    TemporaryApp* currentApp = [self findRunningApp:app.host];
-    
+// The app menu of app: which items it offers, their titles, roles and
+// conditions, in order, given to addItem. Returns the message shown above
+// them. currentApp is the app the host runs, or nil. appLongClicked:'s alert
+// and the app library's context menu are both built from it.
+- (NSString*)appMenuForApp:(TemporaryApp*)app runningApp:(TemporaryApp*)currentApp addItem:(MenuItemSink)addItem {
+    BOOL isRunningApp = [app.id isEqualToString:currentApp.id];
     NSString* message;
     
-    if (currentApp == nil || [app.id isEqualToString:currentApp.id]) {
+    if (currentApp == nil || isRunningApp) {
         if (app.hidden) {
             message = @"Hidden";
         }
@@ -918,30 +934,37 @@ static NSMutableSet* hostList;
         message = [NSString stringWithFormat:@"%@ is currently running", currentApp.name];
     }
     
-    UIAlertController* alertController = [UIAlertController
-                                          alertControllerWithTitle: app.name
-                                          message:message
-                                          preferredStyle:UIAlertControllerStyleActionSheet];
-    
-    [alertController addAction:[UIAlertAction
-                                actionWithTitle:currentApp == nil ? @"Launch App" : ([app.id isEqualToString:currentApp.id] ? @"Resume App" : @"Resume Running App") style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+    addItem(currentApp == nil ? @"Launch App" : (isRunningApp ? @"Resume App" : @"Resume Running App"), @"play.fill", NO, ^{
         [self launchOrResumeApp:app runningApp:currentApp];
-    }]];
+    });
     
     if (currentApp != nil) {
-        [alertController addAction:[UIAlertAction actionWithTitle:
-                                    [app.id isEqualToString:currentApp.id] ? @"Quit App" : @"Quit Running App and Start" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action){
-                                        [self quitRunningApp:currentApp thenStartApp:app];
-                                    }]];
+        addItem(isRunningApp ? @"Quit App" : @"Quit Running App and Start", @"xmark.circle", YES, ^{
+            [self quitRunningApp:currentApp thenStartApp:app];
+        });
     }
-
-    if (currentApp == nil || ![app.id isEqualToString:currentApp.id] || app.hidden) {
-        [alertController addAction:[UIAlertAction actionWithTitle:app.hidden ? @"Show App" : @"Hide App"
-                                                            style:app.hidden ? UIAlertActionStyleDefault : UIAlertActionStyleDestructive
-                                                          handler:^(UIAlertAction* action) {
+    
+    if (currentApp == nil || !isRunningApp || app.hidden) {
+        addItem(app.hidden ? @"Show App" : @"Hide App", app.hidden ? @"eye" : @"eye.slash", !app.hidden, ^{
             [self toggleHiddenForApp:app];
-        }]];
+        });
     }
+    
+    return message;
+}
+
+- (void)appLongClicked:(TemporaryApp *)app view:(UIView *)view {
+    Log(LOG_D, @"Long clicked app: %@", app.name);
+    
+    [self prepareForAppAction];
+
+    TemporaryApp* currentApp = [self findRunningApp:app.host];
+    
+    UIAlertController* alertController = [UIAlertController
+                                          alertControllerWithTitle: app.name
+                                          message:nil
+                                          preferredStyle:UIAlertControllerStyleActionSheet];
+    alertController.message = [self appMenuForApp:app runningApp:currentApp addItem:AlertMenuItemSink(alertController)];
     
     [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
@@ -1169,10 +1192,37 @@ static NSMutableSet* hostList;
                 [self quitRunningApp:currentApp thenStartApp:app];
             }
             break;
-        case AppLibraryActionToggleHidden:
-            [self toggleHiddenForApp:app];
-            break;
     }
+}
+
+// The app menu from appMenuForApp:, as SwiftUI items. Each item first runs
+// the prelude appLongClicked: runs before it shows the alert.
+- (ActionMenu*)appLibraryMenuForAppID:(NSString*)appID {
+    TemporaryApp* app = [self selectedHostAppWithID:appID];
+    if (app == nil) {
+        return nil;
+    }
+    
+    TemporaryApp* currentApp = [self findRunningApp:app.host];
+    __weak MainFrameViewController* weakSelf = self;
+    return [self actionMenuWithPrelude:^{
+        [weakSelf prepareForAppAction];
+    } build:^NSString*(MenuItemSink addItem) {
+        return [weakSelf appMenuForApp:app runningApp:currentApp addItem:addItem];
+    }];
+}
+
+// Collects a menu that build gives to a MenuItemSink into an ActionMenu for a
+// SwiftUI context menu. Each item runs prelude before its own action.
+- (ActionMenu*)actionMenuWithPrelude:(void (^)(void))prelude build:(NSString* (^)(MenuItemSink addItem))build {
+    NSMutableArray<ActionMenuItem*>* items = [NSMutableArray array];
+    NSString* message = build(^(NSString* title, NSString* systemImage, BOOL destructive, void (^handler)(void)) {
+        [items addObject:[[ActionMenuItem alloc] initWithTitle:title systemImage:systemImage destructive:destructive perform:^{
+            prelude();
+            handler();
+        }]];
+    });
+    return [[ActionMenu alloc] initWithMessage:message ?: @"" items:items];
 }
 
 - (void)appLibrarySetShowHiddenApps:(BOOL)show {

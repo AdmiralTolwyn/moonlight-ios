@@ -271,6 +271,12 @@ static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
     Log(LOG_I, @"App library preview: action %ld on %@ (running %@)", (long)action, appID, runningAppID);
 }
 
+- (ActionMenu*)appLibraryMenuForAppID:(NSString*)appID {
+    // The menu comes from MainFrameViewController's app menu, which needs
+    // real apps; the real-screen hook shows it. The sample has none.
+    return nil;
+}
+
 - (void)appLibrarySetShowHiddenApps:(BOOL)show {
     self.state.showHiddenApps = show;
     [self showTiles];

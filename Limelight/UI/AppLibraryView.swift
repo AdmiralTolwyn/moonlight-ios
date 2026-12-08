@@ -8,16 +8,14 @@
 import SwiftUI
 import UIKit
 
-/// The app menu actions the library offers. Each one runs the
+/// The actions of the Running now banner. Each one runs the
 /// MainFrameViewController method that the long-press alert uses for it.
 @objc(AppLibraryAction)
 enum AppLibraryAction: Int {
-    /// Launch App, Resume App or Resume Running App (`launchOrResumeApp:runningApp:`).
+    /// Resume (`launchOrResumeApp:runningApp:`).
     case launchOrResume
-    /// Quit App or Quit Running App and Start (`quitRunningApp:thenStartApp:`).
+    /// Quit, once confirmed (`quitRunningApp:thenStartApp:`).
     case quit
-    /// Hide App or Show App (`toggleHiddenForApp:`).
-    case toggleHidden
 }
 
 /// What the app library's controls do. MainFrameViewController implements it
@@ -31,11 +29,16 @@ protocol AppLibraryDelegate: AnyObject {
     @objc(appLibraryDidTapAppWithID:frame:)
     func appLibraryDidTapApp(withID appID: String, frame: CGRect)
 
-    /// Run `action` on the app `appID`. `runningAppID` is the running app the
-    /// library showed when the action was chosen (nil for none), which is the
-    /// app the long-press alert would have captured.
+    /// Run the banner's `action` on the app `appID`. `runningAppID` is the
+    /// running app the banner showed when the action was chosen.
     @objc(appLibraryPerformAction:appID:runningAppID:)
     func appLibraryPerform(_ action: AppLibraryAction, appID: String, runningAppID: String?)
+
+    /// The long-press menu of the app `appID`, built by the method that
+    /// builds the UIKit app menu, so both offer the same items. Nil shows no
+    /// menu.
+    @objc(appLibraryMenuForAppID:)
+    func appLibraryMenu(forAppID appID: String) -> ActionMenu?
 
     /// The Show hidden apps switch changed.
     @objc(appLibrarySetShowHiddenApps:)
@@ -475,7 +478,9 @@ struct AppLibraryView: View {
             Color.clear.preference(key: TileFrameKey.self, value: [tile.appID: proxy.frame(in: .global)])
         })
         .contextMenu {
-            contextMenuItems(for: tile)
+            if let menu = delegate?.appLibraryMenu(forAppID: tile.appID) {
+                ActionMenuContent(menu: menu)
+            }
         }
         // The name, then the states the badges show. The placeholder art
         // repeats the name, so the tile is read as one element.
@@ -495,46 +500,6 @@ struct AppLibraryView: View {
         return label
     }
 
-    /// The long-press menu: the same items, titles and conditions as
-    /// `appLongClicked:view:` in MainFrameViewController, which is the
-    /// canonical list (tvOS and the tap's choice sheet still use it). A change
-    /// there must be made here too.
-    @ViewBuilder
-    private func contextMenuItems(for tile: AppLibraryTile) -> some View {
-        let runningApp = state.runningApp
-        let isRunningApp = tile.appID == runningApp?.appID
-
-        Button {
-            delegate?.appLibraryPerform(.launchOrResume, appID: tile.appID, runningAppID: runningApp?.appID)
-        } label: {
-            Label(runningApp == nil ? "Launch App" : (isRunningApp ? "Resume App" : "Resume Running App"),
-                  systemImage: "play.fill")
-        }
-
-        if runningApp != nil {
-            Button(role: .destructive) {
-                delegate?.appLibraryPerform(.quit, appID: tile.appID, runningAppID: runningApp?.appID)
-            } label: {
-                Label(isRunningApp ? "Quit App" : "Quit Running App and Start", systemImage: "xmark.circle")
-            }
-        }
-
-        if runningApp == nil || !isRunningApp || tile.hidden {
-            if tile.hidden {
-                Button {
-                    delegate?.appLibraryPerform(.toggleHidden, appID: tile.appID, runningAppID: runningApp?.appID)
-                } label: {
-                    Label("Show App", systemImage: "eye")
-                }
-            } else {
-                Button(role: .destructive) {
-                    delegate?.appLibraryPerform(.toggleHidden, appID: tile.appID, runningAppID: runningApp?.appID)
-                } label: {
-                    Label("Hide App", systemImage: "eye.slash")
-                }
-            }
-        }
-    }
 }
 
 // MARK: - Layout metrics
