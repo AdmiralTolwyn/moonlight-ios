@@ -104,9 +104,14 @@ struct StreamMenuView: View {
 
     @AccessibilityFocusState private var quitQuestionFocused: Bool
 
+    /// Height of the compact panel's content, measured, so the panel can be
+    /// as tall as its content rather than the whole screen.
+    @State private var compactContentHeight: CGFloat = 0
+
     var body: some View {
         GeometryReader { proxy in
             let compact = proxy.size.height < Theme.compactHeightThreshold
+            let margin: CGFloat = compact ? 8 : 12
             ZStack(alignment: .topLeading) {
                 Theme.streamScrim
                     .ignoresSafeArea()
@@ -115,8 +120,8 @@ struct StreamMenuView: View {
                     // The Close button does the same for VoiceOver.
                     .accessibilityHidden(true)
 
-                panel(compact: compact)
-                    .padding(compact ? 8 : 12)
+                panel(compact: compact, maxHeight: proxy.size.height - 2 * margin)
+                    .padding(margin)
             }
         }
         .tint(Theme.accent)
@@ -127,11 +132,12 @@ struct StreamMenuView: View {
 
     /// `Stream.dc.html` on the inner display: one column, the full height of
     /// the screen. `StreamOuter.dc.html` below the compact height threshold:
-    /// Disconnect, Quit and the settings on the left, the keys on the right.
+    /// Disconnect, Quit and the settings on the left, the keys on the right,
+    /// as tall as that content and scrolling only past `maxHeight`.
     ///
     /// Disconnect comes first in both, so that leaving the stream stays one
     /// swipe and one tap (owner decision for this menu; the mockups put it last).
-    private func panel(compact: Bool) -> some View {
+    private func panel(compact: Bool, maxHeight: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
@@ -152,8 +158,15 @@ struct StreamMenuView: View {
             }
             .padding(.vertical, compact ? 16 : 18)
             .padding(.horizontal, compact ? 12 : 14)
+            .background(GeometryReader { content in
+                Color.clear.preference(key: MenuContentHeightKey.self, value: content.size.height)
+            })
         }
-        .frame(width: compact ? 452 : 310)
+        .onPreferenceChange(MenuContentHeightKey.self) { compactContentHeight = $0 }
+        // iOS 15 has no way to size a ScrollView to its content, so the
+        // measured height is applied, capped at the room there is
+        .frame(width: compact ? 452 : 310,
+               height: compact && compactContentHeight > 0 ? min(compactContentHeight, maxHeight) : nil)
         .background(Theme.menuBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.5), radius: 30, y: 20)
@@ -493,5 +506,14 @@ private struct MenuRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(configuration.isPressed ? Theme.menuGroupBackground : Color.clear)
+    }
+}
+
+/// Height of the stream menu's content, read by the compact layout.
+private struct MenuContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
