@@ -43,8 +43,8 @@
 
 // Receives one entry of a menu: its title, an SF Symbol for the SwiftUI
 // context menu (UIAlertController shows none), whether it is destructive, and
-// what it does. The app menu is built once through it, for its UIKit alert
-// and for the SwiftUI context menu.
+// what it does. The app and host menus are each built once through it, for
+// their UIKit alert and for a SwiftUI context menu.
 typedef void (^MenuItemSink)(NSString* title, NSString* systemImage, BOOL destructive, void (^handler)(void));
 
 // A MenuItemSink that adds each entry to alert as an action
@@ -538,9 +538,90 @@ static NSMutableSet* hostList;
     return topController;
 }
 
-- (void)hostLongClicked:(TemporaryHost *)host view:(UIView *)view {
-    Log(LOG_D, @"Long clicked host: %@", host.name);
-    SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"the host menu")
+// Whether a Wake-on-LAN packet can reach host: it needs the host's MAC address
+- (BOOL)canWakeHost:(TemporaryHost*)host {
+    return !(host.mac == nil || [host.mac isEqualToString:@"00:00:00:00:00:00"]);
+}
+
+// Sends host a Wake-on-LAN packet in the background. Returns NO, sending
+// nothing, when its MAC address is unknown.
+- (BOOL)sendWakeOnLanToHost:(TemporaryHost*)host {
+    if (![self canWakeHost:host]) {
+        return NO;
+    }
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        [WakeOnLanManager wakeHost:host];
+    });
+    return YES;
+}
+
+// The host menu's Wake PC: sends the packet and says in an alert whether it went
+- (void)wakeHostShowingResult:(TemporaryHost*)host {
+    UIAlertController* wolAlert = [UIAlertController alertControllerWithTitle:@"Wake-On-LAN" message:@"" preferredStyle:UIAlertControllerStyleAlert];
+    [wolAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    if (![self sendWakeOnLanToHost:host]) {
+        wolAlert.message = @"Host MAC unknown, unable to send WOL Packet";
+    } else {
+        wolAlert.message = @"Successfully sent wake-up request. It may take a few moments for the PC to wake. If it never wakes up, ensure it's properly configured for Wake-on-LAN.";
+    }
+    [[self activeViewController] presentViewController:wolAlert animated:YES completion:nil];
+}
+
+// The host menu's View All Apps: opens host with its hidden apps shown
+- (void)showAllAppsOfHost:(TemporaryHost*)host view:(UIView*)view {
+    _showHiddenApps = YES;
+    [self hostClicked:host view:view];
+}
+
+// The host menu's Test Network: tests whether this network blocks
+// Moonlight's ports, behind the loading frame, and shows the result
+- (void)testNetwork {
+    [self showLoadingFrame:^{
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            // Perform the network test on a GCD worker thread. It may take a while.
+            unsigned int portTestResult = LiTestClientConnectivity(CONN_TEST_SERVER, 443, ML_PORT_FLAG_ALL);
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                [self hideLoadingFrame:^{
+                    NSString* message;
+                    
+                    if (portTestResult == 0) {
+                        message = @"This network does not appear to be blocking Moonlight. If you still have trouble connecting, check your PC's firewall settings.\n\nVisit the Moonlight Setup Guide on GitHub for additional setup help and troubleshooting steps.";
+                    }
+                    else if (portTestResult == ML_TEST_RESULT_INCONCLUSIVE) {
+                        message = @"The network test could not be performed because none of Moonlight's connection testing servers were reachable. Check your Internet connection or try again later.";
+                    }
+                    else {
+                        char blockedPorts[512];
+                        LiStringifyPortFlags(portTestResult, "\n", blockedPorts, sizeof(blockedPorts));
+                        message = [NSString stringWithFormat:@"Your current network connection seems to be blocking Moonlight. Streaming may not work while connected to this network.\n\nThe following network ports were blocked:\n%s", blockedPorts];
+                    }
+                    
+                    UIAlertController* netTestAlert = [UIAlertController alertControllerWithTitle:@"Network Test Complete" message:message preferredStyle:UIAlertControllerStyleAlert];
+                    [netTestAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                    [[self activeViewController] presentViewController:netTestAlert animated:YES completion:nil];
+                }];
+            });
+        });
+    }];
+}
+
+// The host menu's Remove Host: forgets host at once, without confirmation
+- (void)removeHost:(TemporaryHost*)host {
+    [_discMan removeHostFromDiscovery:host];
+    DataManager* dataMan = [[DataManager alloc] init];
+    [dataMan removeHost:host];
+    @synchronized(hostList) {
+        [hostList removeObject:host];
+        [self updateAllHosts:[hostList allObjects]];
+    }
+}
+
+// The host menu of host: which items it offers, their titles, roles and
+// conditions, in order, given to addItem. Returns the message shown above
+// them. view is what View All Apps passes to hostClicked:view:.
+// hostLongClicked:'s alert and the Computers list's context menu are both
+// built from it.
+- (NSString*)hostMenuForHost:(TemporaryHost*)host view:(UIView*)view addItem:(MenuItemSink)addItem {
     NSString* message;
     
     switch (host.state) {
@@ -565,85 +646,50 @@ static NSMutableSet* hostList;
             break;
     }
     
-    UIAlertController* longClickAlert = [UIAlertController alertControllerWithTitle:host.name message:message preferredStyle:UIAlertControllerStyleActionSheet];
     if (host.state != StateOnline) {
-        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Wake PC" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-            UIAlertController* wolAlert = [UIAlertController alertControllerWithTitle:@"Wake-On-LAN" message:@"" preferredStyle:UIAlertControllerStyleAlert];
-            [wolAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-            if (host.mac == nil || [host.mac isEqualToString:@"00:00:00:00:00:00"]) {
-                wolAlert.message = @"Host MAC unknown, unable to send WOL Packet";
-            } else {
-                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                    [WakeOnLanManager wakeHost:host];
-                });
-                wolAlert.message = @"Successfully sent wake-up request. It may take a few moments for the PC to wake. If it never wakes up, ensure it's properly configured for Wake-on-LAN.";
-            }
-            [[self activeViewController] presentViewController:wolAlert animated:YES completion:nil];
-        }]];
+        addItem(@"Wake PC", @"power", NO, ^{
+            [self wakeHostShowingResult:host];
+        });
     }
     else if (host.pairState == PairStatePaired) {
-        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"View All Apps" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-            self->_showHiddenApps = YES;
-            [self hostClicked:host view:view];
-        }]];
+        addItem(@"View All Apps", @"eye", NO, ^{
+            [self showAllAppsOfHost:host view:view];
+        });
         
 #if !TARGET_OS_TV
         if (host.isNvidiaServerSoftware) {
-            [longClickAlert addAction:[UIAlertAction actionWithTitle:@"NVIDIA GameStream End-of-Service" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+            addItem(@"NVIDIA GameStream End-of-Service", @"info.circle", NO, ^{
                 [Utils launchUrl:gameStreamEndOfServiceUrl];
-            }]];
+            });
         }
 #endif
     }
-    [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Test Network" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
-        [self showLoadingFrame:^{
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                // Perform the network test on a GCD worker thread. It may take a while.
-                unsigned int portTestResult = LiTestClientConnectivity(CONN_TEST_SERVER, 443, ML_PORT_FLAG_ALL);
-                dispatch_sync(dispatch_get_main_queue(), ^{
-                    [self hideLoadingFrame:^{
-                        NSString* message;
-                        
-                        if (portTestResult == 0) {
-                            message = @"This network does not appear to be blocking Moonlight. If you still have trouble connecting, check your PC's firewall settings.\n\nVisit the Moonlight Setup Guide on GitHub for additional setup help and troubleshooting steps.";
-                        }
-                        else if (portTestResult == ML_TEST_RESULT_INCONCLUSIVE) {
-                            message = @"The network test could not be performed because none of Moonlight's connection testing servers were reachable. Check your Internet connection or try again later.";
-                        }
-                        else {
-                            char blockedPorts[512];
-                            LiStringifyPortFlags(portTestResult, "\n", blockedPorts, sizeof(blockedPorts));
-                            message = [NSString stringWithFormat:@"Your current network connection seems to be blocking Moonlight. Streaming may not work while connected to this network.\n\nThe following network ports were blocked:\n%s", blockedPorts];
-                        }
-                        
-                        UIAlertController* netTestAlert = [UIAlertController alertControllerWithTitle:@"Network Test Complete" message:message preferredStyle:UIAlertControllerStyleAlert];
-                        [netTestAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-                        [[self activeViewController] presentViewController:netTestAlert animated:YES completion:nil];
-                    }];
-                });
-            });
-        }];
-    }]];
+    addItem(@"Test Network", @"network", NO, ^{
+        [self testNetwork];
+    });
 #if !TARGET_OS_TV
     if (host.state != StateOnline) {
-        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"NVIDIA GameStream End-of-Service" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        addItem(@"NVIDIA GameStream End-of-Service", @"info.circle", NO, ^{
             [Utils launchUrl:gameStreamEndOfServiceUrl];
-        }]];
-        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Connection Help" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
+        });
+        addItem(@"Connection Help", @"questionmark.circle", NO, ^{
             [Utils launchUrl:troubleshootingUrl];
-        }]];
+        });
     }
 #endif
-    [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Remove Host" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
-        [self->_discMan removeHostFromDiscovery:host];
-        DataManager* dataMan = [[DataManager alloc] init];
-        [dataMan removeHost:host];
-        @synchronized(hostList) {
-            [hostList removeObject:host];
-            [self updateAllHosts:[hostList allObjects]];
-        }
-        
-    }]];
+    addItem(@"Remove Host", @"trash", YES, ^{
+        [self removeHost:host];
+    });
+    
+    return message;
+}
+
+- (void)hostLongClicked:(TemporaryHost *)host view:(UIView *)view {
+    Log(LOG_D, @"Long clicked host: %@", host.name);
+    SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"the host menu")
+    
+    UIAlertController* longClickAlert = [UIAlertController alertControllerWithTitle:host.name message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    longClickAlert.message = [self hostMenuForHost:host view:view addItem:AlertMenuItemSink(longClickAlert)];
     [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     
     // these two lines are required for iPad support of UIAlertSheet
