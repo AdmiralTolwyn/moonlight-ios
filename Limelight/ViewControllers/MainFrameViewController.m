@@ -69,6 +69,19 @@ static const NSTimeInterval kAppLibraryRefreshInterval = 1.0;
 @end
 #endif
 
+#if DEBUG && !TARGET_OS_TV
+// The real-screen hook (see ScreenPreview.h) never contacts, wakes, pairs
+// with, streams from or saves its sample hosts: an action that would is
+// logged and skipped. Release builds compile it, and the hook, out.
+#define SKIP_FOR_SAMPLE_HOSTS(usingSampleHosts, action) \
+    if (usingSampleHosts) { \
+        Log(LOG_I, @"Real-screen hook: %@ skipped for sample hosts", action); \
+        return; \
+    }
+#else
+#define SKIP_FOR_SAMPLE_HOSTS(usingSampleHosts, action)
+#endif
+
 @implementation MainFrameViewController {
     NSOperationQueue* _opQueue;
     TemporaryHost* _selectedHost;
@@ -102,6 +115,10 @@ static const NSTimeInterval kAppLibraryRefreshInterval = 1.0;
     NSTimer* _appLibraryRefreshTimer;
     // View size the library's stream resolution was computed for
     CGSize _appLibraryStreamModeSize;
+#endif
+#if DEBUG && !TARGET_OS_TV
+    // The real-screen hook shows sample hosts in place of the saved ones
+    BOOL _usingSampleHosts;
 #endif
 }
 static NSMutableSet* hostList;
@@ -391,6 +408,15 @@ static NSMutableSet* hostList;
 }
 
 - (void) hostClicked:(TemporaryHost *)host view:(UIView *)view {
+#if DEBUG && !TARGET_OS_TV
+    if (_usingSampleHosts && view != nil && host.state == StateOnline && host.pairState == PairStatePaired) {
+        // Opens the app list the sample host holds, without asking it
+        [self showAppsOfSampleHost:host];
+        return;
+    }
+#endif
+    SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"opening a host")
+    
     // Treat clicks on offline hosts to be long clicks
     // This shows the context menu with wake, delete, etc. rather
     // than just hanging for a while and failing as we would in this
@@ -514,6 +540,7 @@ static NSMutableSet* hostList;
 
 - (void)hostLongClicked:(TemporaryHost *)host view:(UIView *)view {
     Log(LOG_D, @"Long clicked host: %@", host.name);
+    SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"the host menu")
     NSString* message;
     
     switch (host.state) {
@@ -997,6 +1024,54 @@ static NSMutableSet* hostList;
     return nil;
 }
 
+#if DEBUG && !TARGET_OS_TV
+#pragma mark - Real-screen hook
+
+- (BOOL)usingSampleHosts {
+    return _usingSampleHosts;
+}
+
+// Called by viewDidLoad once discovery exists. Pauses discovery for the
+// sample hosts, so it never polls their addresses or saves what it learns
+// (mDNS still looks for real hosts, as it always does), and opens the app
+// library of the host that runs an app for RealApps. Returns whether the
+// hook is running.
+- (BOOL)startWithSampleHosts {
+    if (!_usingSampleHosts) {
+        return NO;
+    }
+    
+    NSArray<TemporaryHost*>* sampleHosts;
+    @synchronized(hostList) {
+        sampleHosts = [hostList allObjects];
+    }
+    for (TemporaryHost* host in sampleHosts) {
+        [_discMan pauseDiscoveryForHost:host];
+    }
+    
+    if ([ScreenPreview realScreenShowsApps]) {
+        for (TemporaryHost* host in sampleHosts) {
+            if ([self findRunningApp:host] != nil) {
+                [self showAppsOfSampleHost:host];
+                return YES;
+            }
+        }
+    }
+    [self updateTitle];
+    [self.view addSubview:hostScrollView];
+    return YES;
+}
+
+// What hostClicked:view: and alreadyPaired do for a paired host with a
+// cached app list, minus every request: the library shows what host holds.
+- (void)showAppsOfSampleHost:(TemporaryHost*)host {
+    _selectedHost = host;
+    [self updateTitle];
+    [self enableUpButton];
+    [self updateAppsForHost:host];
+}
+#endif
+
 #if !TARGET_OS_TV
 #pragma mark - App library
 
@@ -1158,6 +1233,7 @@ static NSMutableSet* hostList;
 }
 
 - (void)appLibraryDidTapAppWithID:(NSString*)appID frame:(CGRect)frame {
+    SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"tapping an app")
     TemporaryApp* app = [self selectedHostAppWithID:appID];
     if (app == nil) {
         return;
@@ -1175,6 +1251,7 @@ static NSMutableSet* hostList;
 }
 
 - (void)appLibraryPerformAction:(AppLibraryAction)action appID:(NSString*)appID runningAppID:(NSString*)runningAppID {
+    SKIP_FOR_SAMPLE_HOSTS(_usingSampleHosts, @"a Running now action")
     TemporaryApp* app = [self selectedHostAppWithID:appID];
     TemporaryApp* currentApp = runningAppID != nil ? [self selectedHostAppWithID:runningAppID] : nil;
     if (app == nil) {
@@ -1215,8 +1292,12 @@ static NSMutableSet* hostList;
 // SwiftUI context menu. Each item runs prelude before its own action.
 - (ActionMenu*)actionMenuWithPrelude:(void (^)(void))prelude build:(NSString* (^)(MenuItemSink addItem))build {
     NSMutableArray<ActionMenuItem*>* items = [NSMutableArray array];
+#if DEBUG
+    __weak MainFrameViewController* weakSelf = self;
+#endif
     NSString* message = build(^(NSString* title, NSString* systemImage, BOOL destructive, void (^handler)(void)) {
         [items addObject:[[ActionMenuItem alloc] initWithTitle:title systemImage:systemImage destructive:destructive perform:^{
+            SKIP_FOR_SAMPLE_HOSTS([weakSelf usingSampleHosts], title)
             prelude();
             handler();
         }]];
@@ -1400,6 +1481,12 @@ static NSMutableSet* hostList;
     
     [self retrieveSavedHosts];
     _discMan = [[DiscoveryManager alloc] initWithHosts:[hostList allObjects] andCallback:self];
+    
+#if DEBUG && !TARGET_OS_TV
+    if ([self startWithSampleHosts]) {
+        return;
+    }
+#endif
         
     if ([hostList count] == 1) {
         [self hostClicked:[hostList anyObject] view:nil];
@@ -1577,6 +1664,17 @@ static NSMutableSet* hostList;
 }
 
 - (void) retrieveSavedHosts {
+#if DEBUG && !TARGET_OS_TV
+    NSArray<TemporaryHost*>* sampleHosts = [ScreenPreview realScreenSampleHosts];
+    if (sampleHosts != nil) {
+        // The real-screen hook: sample hosts in memory instead of the saved ones
+        _usingSampleHosts = YES;
+        @synchronized(hostList) {
+            [hostList addObjectsFromArray:sampleHosts];
+        }
+        return;
+    }
+#endif
     DataManager* dataMan = [[DataManager alloc] init];
     NSArray* hosts = [dataMan getHosts];
     @synchronized(hostList) {
@@ -1619,6 +1717,13 @@ static NSMutableSet* hostList;
 
 - (void)updateHostShortcuts {
 #if !TARGET_OS_TV
+#if DEBUG
+    if (_usingSampleHosts) {
+        // iOS keeps shortcut items across launches; sample hosts must not
+        // reach the Home Screen
+        return;
+    }
+#endif
     NSMutableArray* quickActions = [[NSMutableArray alloc] init];
     
     @synchronized (hostList) {

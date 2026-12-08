@@ -10,11 +10,17 @@
 #import "ScreenPreview.h"
 #import "Utils.h"
 #import "OnScreenControls.h"
+#import "TemporaryHost.h"
+#import "TemporaryApp.h"
 #import "Moonlight-Swift.h"
 
 // Launch arguments of the form "-Key Value" land in NSUserDefaults' argument
 // domain, which is never written to disk.
 static NSString* const kScreenPreviewArgument = @"MoonlightUIPreview";
+
+// The real-screen hook's screens, which MainFrameViewController shows itself
+static NSString* const kRealHostsScreen = @"RealHosts";
+static NSString* const kRealAppsScreen = @"RealApps";
 
 // The preview gets a window of its own. Presented from the main window, it sat
 // on top of the loading frame shown at launch and went away when that frame
@@ -48,7 +54,8 @@ static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
 + (void)presentIfRequestedInScene:(UIWindowScene*)scene {
     static BOOL presented = NO;
     NSString* screen = [[NSUserDefaults standardUserDefaults] stringForKey:kScreenPreviewArgument];
-    if (presented || screen == nil || scene == nil) {
+    if (presented || screen == nil || scene == nil ||
+        [screen isEqualToString:kRealHostsScreen] || [screen isEqualToString:kRealAppsScreen]) {
         return;
     }
     presented = YES;
@@ -134,6 +141,70 @@ static AppLibraryPreviewDelegate* appLibraryPreviewDelegate;
         return [self appLibraryPreviewShowingHiddenApps:[screen isEqualToString:@"AppsHidden"]];
     }
     return nil;
+}
+
++ (NSString*)requestedScreen {
+    return [[NSUserDefaults standardUserDefaults] stringForKey:kScreenPreviewArgument];
+}
+
++ (BOOL)realScreenShowsApps {
+    return [[self requestedScreen] isEqualToString:kRealAppsScreen];
+}
+
+// The four hosts of Main.dc.html: GAMING-PC running Desktop, STUDIO-PC idle,
+// LIVING-ROOM not paired and OFFICE-PC offline. GAMING-PC has the app
+// library sample's apps; no app has box art on disk.
++ (NSArray<TemporaryHost*>*)realScreenSampleHosts {
+    NSString* screen = [self requestedScreen];
+    if (![screen isEqualToString:kRealHostsScreen] && ![screen isEqualToString:kRealAppsScreen]) {
+        return nil;
+    }
+    
+    TemporaryHost* gaming = [self sampleHostNamed:@"GAMING-PC" address:@"192.0.2.42" state:StateOnline pairState:PairStatePaired];
+    NSArray* gamingApps = @[ @[@"1", @"Desktop", @NO], @[@"2", @"Steam Big Picture", @NO], @[@"3", @"Cyber Drift", @NO],
+                             @[@"4", @"Hollow Peaks", @NO], @[@"5", @"Old Launcher", @YES],
+                             @[@"6", @"Star Haulers: The Long Way Round", @NO], @[@"7", @"Tool Box", @YES],
+                             @[@"8", @"Velocity Rally", @NO] ];
+    [self addSampleApps:gamingApps toHost:gaming];
+    gaming.currentGame = @"1";
+    
+    TemporaryHost* studio = [self sampleHostNamed:@"STUDIO-PC" address:@"192.0.2.57" state:StateOnline pairState:PairStatePaired];
+    [self addSampleApps:@[ @[@"1", @"Desktop", @NO], @[@"2", @"Steam Big Picture", @NO] ] toHost:studio];
+    
+    TemporaryHost* livingRoom = [self sampleHostNamed:@"LIVING-ROOM" address:@"192.0.2.60" state:StateOnline pairState:PairStateUnpaired];
+    
+    TemporaryHost* office = [self sampleHostNamed:@"OFFICE-PC" address:@"192.0.2.73" state:StateOffline pairState:PairStatePaired];
+    // A locally administered address, so it names no real network card
+    office.mac = @"02:00:00:00:00:73";
+    [self addSampleApps:@[ @[@"1", @"Desktop", @NO] ] toHost:office];
+    
+    return @[ gaming, studio, livingRoom, office ];
+}
+
++ (TemporaryHost*)sampleHostNamed:(NSString*)name address:(NSString*)address state:(State)state pairState:(PairState)pairState {
+    TemporaryHost* host = [[TemporaryHost alloc] init];
+    host.name = name;
+    host.uuid = [@"sample-" stringByAppendingString:name.lowercaseString];
+    host.address = address;
+    host.localAddress = address;
+    host.activeAddress = address;
+    host.state = state;
+    host.pairState = pairState;
+    return host;
+}
+
+// apps holds [id, name, hidden] triples
++ (void)addSampleApps:(NSArray<NSArray*>*)apps toHost:(TemporaryHost*)host {
+    NSMutableSet* appList = [NSMutableSet set];
+    for (NSArray* entry in apps) {
+        TemporaryApp* app = [[TemporaryApp alloc] init];
+        app.id = entry[0];
+        app.name = entry[1];
+        app.hidden = [entry[2] boolValue];
+        app.host = host;
+        [appList addObject:app];
+    }
+    host.appList = appList;
 }
 
 // Box art stand-in: a 3:4 cover in color with the title on it
