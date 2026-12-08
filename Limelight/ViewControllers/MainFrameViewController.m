@@ -625,6 +625,50 @@ static NSMutableSet* hostList;
     [[self activeViewController] presentViewController:alertController animated:YES completion:nil];
 }
 
+// Sets config's frame rate, width and height from streamSettings, for the
+// display this view is on. prepareToStreamApp: streams with these values and
+// the app library's Running now banner shows them, so both get them here.
+// Returns whether the resolution follows the display (one of the match-display
+// settings) rather than a fixed resolution.
+- (BOOL)applyStreamModeFromSettings:(TemporarySettings*)streamSettings toConfig:(StreamConfiguration*)config {
+    config.frameRate = [streamSettings.framerate intValue];
+    if (@available(iOS 10.3, *)) {
+        // Don't stream more FPS than the display can show. The main screen isn't
+        // necessarily the one we're on (like with the inner display of iPhone Duo).
+        UIScreen* screen = self.view.window.windowScene.screen ?: [UIScreen mainScreen];
+        if (config.frameRate > screen.maximumFramesPerSecond) {
+            config.frameRate = (int)screen.maximumFramesPerSecond;
+            Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", config.frameRate);
+        }
+    }
+    
+    BOOL matchDisplay = [streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_FULL ||
+        [streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_SAFE_AREA;
+    if (matchDisplay) {
+        // Match the display we're about to stream on
+        CGSize displayResolution = [Utils getDisplayResolutionForWindow:self.view.window
+                                                               safeArea:[streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_SAFE_AREA];
+        config.width = displayResolution.width;
+        config.height = displayResolution.height;
+        Log(LOG_I, @"Matching display resolution: %dx%d", config.width, config.height);
+    }
+    else {
+        config.height = [streamSettings.height intValue];
+        config.width = [streamSettings.width intValue];
+    }
+#if TARGET_OS_TV
+    // Don't allow streaming 4K on the Apple TV HD
+    struct utsname systemInfo;
+    uname(&systemInfo);
+    if (strcmp(systemInfo.machine, "AppleTV5,3") == 0 && config.height >= 2160) {
+        Log(LOG_W, @"4K streaming not supported on Apple TV HD");
+        config.width = 1920;
+        config.height = 1080;
+    }
+#endif
+    return matchDisplay;
+}
+
 - (void) prepareToStreamApp:(TemporaryApp *)app {
     _streamConfig = [[StreamConfiguration alloc] init];
 #if !TARGET_OS_TV
@@ -639,40 +683,7 @@ static NSMutableSet* hostList;
     DataManager* dataMan = [[DataManager alloc] init];
     TemporarySettings* streamSettings = [dataMan getSettings];
     
-    _streamConfig.frameRate = [streamSettings.framerate intValue];
-    if (@available(iOS 10.3, *)) {
-        // Don't stream more FPS than the display can show. The main screen isn't
-        // necessarily the one we're on (like with the inner display of iPhone Duo).
-        UIScreen* screen = self.view.window.windowScene.screen ?: [UIScreen mainScreen];
-        if (_streamConfig.frameRate > screen.maximumFramesPerSecond) {
-            _streamConfig.frameRate = (int)screen.maximumFramesPerSecond;
-            Log(LOG_W, @"Clamping FPS to maximum refresh rate: %d", _streamConfig.frameRate);
-        }
-    }
-    
-    if ([streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_FULL ||
-        [streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_SAFE_AREA) {
-        // Match the display we're about to stream on
-        CGSize displayResolution = [Utils getDisplayResolutionForWindow:self.view.window
-                                                               safeArea:[streamSettings.width intValue] == RESOLUTION_MATCH_DISPLAY_SAFE_AREA];
-        _streamConfig.width = displayResolution.width;
-        _streamConfig.height = displayResolution.height;
-        Log(LOG_I, @"Matching display resolution: %dx%d", _streamConfig.width, _streamConfig.height);
-    }
-    else {
-        _streamConfig.height = [streamSettings.height intValue];
-        _streamConfig.width = [streamSettings.width intValue];
-    }
-#if TARGET_OS_TV
-    // Don't allow streaming 4K on the Apple TV HD
-    struct utsname systemInfo;
-    uname(&systemInfo);
-    if (strcmp(systemInfo.machine, "AppleTV5,3") == 0 && _streamConfig.height >= 2160) {
-        Log(LOG_W, @"4K streaming not supported on Apple TV HD");
-        _streamConfig.width = 1920;
-        _streamConfig.height = 1080;
-    }
-#endif
+    [self applyStreamModeFromSettings:streamSettings toConfig:_streamConfig];
     
     _streamConfig.bitRate = [streamSettings.bitrate intValue];
     _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
