@@ -406,15 +406,21 @@ struct StreamMenuView: View {
 // MARK: - Send keys
 
 private extension StreamMenuView {
+    /// In the menu's order: two per row in the two-column layout, so the
+    /// task keys sit beside each other.
     enum SendKey: CaseIterable {
         case ctrlAltDelete
-        case windows
+        case taskManager
         case altTab
+        case taskView
+        case windows
         case escape
 
         var title: String {
             switch self {
             case .ctrlAltDelete: return "Ctrl+Alt+Del"
+            case .taskManager: return "Task Manager"
+            case .taskView: return "Task View"
             case .windows: return "Win"
             case .altTab: return "Alt+Tab"
             case .escape: return "Esc"
@@ -424,6 +430,8 @@ private extension StreamMenuView {
         var spokenName: String {
             switch self {
             case .ctrlAltDelete: return "Control Alt Delete"
+            case .taskManager: return "Control Shift Escape, Task Manager"
+            case .taskView: return "Windows Tab, Task View"
             case .windows: return "Windows key"
             case .altTab: return "Alt Tab"
             case .escape: return "Escape"
@@ -432,10 +440,15 @@ private extension StreamMenuView {
 
         /// Windows virtual-key codes, pressed in this order. The same codes
         /// the keyboard toolbar sends (StreamView): left Control 0xA2, left
-        /// Alt 0xA4, Delete 0x2E, left Windows 0x5B, Tab 0x09, Escape 0x1B.
+        /// Alt 0xA4, left Shift 0xA0, Delete 0x2E, left Windows 0x5B,
+        /// Tab 0x09, Escape 0x1B. Task Manager is Ctrl+Shift+Esc, which opens
+        /// it directly; Task View is Win+Tab, which shows every window to
+        /// pick from, where Alt+Tab only flips to the previous one.
         var keyCodes: [NSNumber] {
             switch self {
             case .ctrlAltDelete: return [0xA2, 0xA4, 0x2E]
+            case .taskManager: return [0xA2, 0xA0, 0x1B]
+            case .taskView: return [0x5B, 0x09]
             case .windows: return [0x5B]
             case .altTab: return [0xA4, 0x09]
             case .escape: return [0x1B]
