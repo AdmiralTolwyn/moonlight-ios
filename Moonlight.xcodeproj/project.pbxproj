@@ -97,6 +97,10 @@
 		FB290D0019B2C406004C83CF /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = FB290CFF19B2C406004C83CF /* main.m */; };
 		FB290D0419B2C406004C83CF /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = FB290D0319B2C406004C83CF /* AppDelegate.m */; };
 		373DBA3BACAB43B6ACB1140E /* SceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 82AC1379506ECCBE4DFD56B7 /* SceneDelegate.m */; };
+		400408EC36F65BEE7B43B695 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666FE7624F2790B29923DB82 /* Theme.swift */; };
+		DE4F3D39765DD00595D2577E /* MoonlightUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7F5D1D097245ABF1BFDB20C /* MoonlightUI.swift */; };
+		85B7D13FBF82F5EC421F0D2A /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93106BAA6C79AD81B5A2842E /* PairingView.swift */; };
+		E5619A822513702586EAE80F /* ScreenPreview.m in Sources */ = {isa = PBXBuildFile; fileRef = 1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */; };
 		FB290D0719B2C406004C83CF /* Limelight.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = FB290D0519B2C406004C83CF /* Limelight.xcdatamodeld */; };
 		FB290D0919B2C406004C83CF /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FB290D0819B2C406004C83CF /* Images.xcassets */; };
 		FB290E7919B37D81004C83CF /* iPad.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = FB290E7819B37D81004C83CF /* iPad.storyboard */; };
@@ -242,6 +246,11 @@
 		FB290D0319B2C406004C83CF /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
 		38CF8C771C6DF2E48EC4833A /* SceneDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SceneDelegate.h; sourceTree = "<group>"; };
 		82AC1379506ECCBE4DFD56B7 /* SceneDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SceneDelegate.m; sourceTree = "<group>"; };
+		666FE7624F2790B29923DB82 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B7F5D1D097245ABF1BFDB20C /* MoonlightUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonlightUI.swift; sourceTree = "<group>"; };
+		93106BAA6C79AD81B5A2842E /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
+		955C7F54D7572CED402D3630 /* ScreenPreview.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ScreenPreview.h; sourceTree = "<group>"; };
+		1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ScreenPreview.m; sourceTree = "<group>"; };
 		FB290D0619B2C406004C83CF /* Limelight.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = Limelight.xcdatamodel; sourceTree = "<group>"; };
 		FB290D0819B2C406004C83CF /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Images.xcassets; sourceTree = "<group>"; };
 		FB290E7819B37D81004C83CF /* iPad.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; path = iPad.storyboard; sourceTree = SOURCE_ROOT; };
@@ -455,6 +464,7 @@
 				FB89461519F646E200339C8A /* Stream */,
 				FB89461E19F646E200339C8A /* Utility */,
 				FB89462319F646E200339C8A /* ViewControllers */,
+				61266B59BD3E7BA7DE78A623 /* UI */,
 				FBD3495F1A004453002D2A60 /* Database */,
 				FB290CFA19B2C406004C83CF /* Supporting Files */,
 				FB290D0219B2C406004C83CF /* AppDelegate.h */,
@@ -586,6 +596,18 @@
 				FB4A23B71A9D3637004D2EF2 /* LoadingFrameViewController.m */,
 			);
 			path = ViewControllers;
+			sourceTree = "<group>";
+		};
+		61266B59BD3E7BA7DE78A623 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				666FE7624F2790B29923DB82 /* Theme.swift */,
+				B7F5D1D097245ABF1BFDB20C /* MoonlightUI.swift */,
+				93106BAA6C79AD81B5A2842E /* PairingView.swift */,
+				955C7F54D7572CED402D3630 /* ScreenPreview.h */,
+				1ADD8843EF5C780445B3E1FA /* ScreenPreview.m */,
+			);
+			path = UI;
 			sourceTree = "<group>";
 		};
 		FB89468F19F6AFB800339C8A /* libs */ = {
@@ -897,6 +919,10 @@
 				FB89463219F646E200339C8A /* VideoDecoderRenderer.m in Sources */,
 				FB290D0419B2C406004C83CF /* AppDelegate.m in Sources */,
 				373DBA3BACAB43B6ACB1140E /* SceneDelegate.m in Sources */,
+				400408EC36F65BEE7B43B695 /* Theme.swift in Sources */,
+				DE4F3D39765DD00595D2577E /* MoonlightUI.swift in Sources */,
+				85B7D13FBF82F5EC421F0D2A /* PairingView.swift in Sources */,
+				E5619A822513702586EAE80F /* ScreenPreview.m in Sources */,
 				FB9AFD401A7E127D00872C98 /* AppListResponse.m in Sources */,
 				FB89463419F646E200339C8A /* Utils.m in Sources */,
 				FBDE86E619F82297001C18A8 /* UIAppView.m in Sources */,

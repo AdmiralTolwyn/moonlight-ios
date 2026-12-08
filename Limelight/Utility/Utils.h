@@ -22,6 +22,9 @@ typedef NS_ENUM(int, State) {
 
 FOUNDATION_EXPORT NSString *const deviceName;
 
+// Troubleshooting guide opened by the dialogs' Help option and the pairing sheet
+FOUNDATION_EXPORT NSString *const troubleshootingUrl;
+
 + (NSData*) randomBytes:(NSInteger)length;
 + (NSString*) bytesToHex:(NSData*)data;
 + (NSData*) hexToBytes:(NSString*) hex;

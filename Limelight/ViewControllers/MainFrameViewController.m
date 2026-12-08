@@ -29,6 +29,10 @@
 
 #if !TARGET_OS_TV
 #import "SettingsViewController.h"
+#import "Moonlight-Swift.h"
+#if DEBUG
+#import "ScreenPreview.h"
+#endif
 #else
 #import <sys/utsname.h>
 #endif
@@ -46,7 +50,8 @@
     DiscoveryManager* _discMan;
     AppAssetManager* _appManager;
     StreamConfiguration* _streamConfig;
-    UIAlertController* _pairAlert;
+    // The pairing UI: a SwiftUI sheet on iOS, an alert on tvOS
+    UIViewController* _pairAlert;
     LoadingFrameViewController* _loadingFrame;
     UIScrollView* hostScrollView;
     FrontViewPosition currentPosition;
@@ -64,16 +69,28 @@ static NSMutableSet* hostList;
     // Needs to be synchronous to ensure the alert is shown before any potential
     // failure callback could be invoked.
     dispatch_sync(dispatch_get_main_queue(), ^{
-        self->_pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
-                                                               message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
-                                                        preferredStyle:UIAlertControllerStyleAlert];
-        [self->_pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+        // Runs once Cancel has dismissed the pairing UI
+        void (^cancelPairing)(void) = ^{
             self->_pairAlert = nil;
             [self->_discMan startDiscovery];
             [self hideLoadingFrame: ^{
                 [self showHostSelectionView];
             }];
+        };
+#if TARGET_OS_TV
+        UIAlertController* pairAlert = [UIAlertController alertControllerWithTitle:@"Pairing"
+                                                                           message:[NSString stringWithFormat:@"Enter the following PIN on the host machine: %@\n\nIf your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.", PIN]
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+        [pairAlert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleDestructive handler:^(UIAlertAction* action) {
+            cancelPairing();
         }]];
+        self->_pairAlert = pairAlert;
+#else
+        self->_pairAlert = [MoonlightUI pairingViewControllerWithHostName:self->_selectedHost.name
+                                                                      pin:PIN
+                                                                  helpURL:troubleshootingUrl
+                                                                 onCancel:cancelPairing];
+#endif
         [[self activeViewController] presentViewController:self->_pairAlert animated:YES completion:nil];
     });
 }
@@ -1170,6 +1187,11 @@ static NSMutableSet* hostList;
     
     // Check for a pending shortcut action when appearing
     [self handlePendingShortcutAction];
+    
+#if DEBUG && !TARGET_OS_TV
+    // -MoonlightUIPreview <Screen> shows a SwiftUI screen with sample data
+    [ScreenPreview presentIfRequestedInScene:self.view.window.windowScene];
+#endif
     
     [[NSNotificationCenter defaultCenter] addObserver: self
                                              selector: @selector(handleReturnToForeground)

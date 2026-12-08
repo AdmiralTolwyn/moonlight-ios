@@ -14,6 +14,7 @@
 
 @implementation Utils
 NSString *const deviceName = @"roth";
+NSString *const troubleshootingUrl = @"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting";
 
 + (NSData*) randomBytes:(NSInteger)length {
     char* bytes = malloc(length);
@@ -74,7 +75,7 @@ NSString *const deviceName = @"roth";
 #if !TARGET_OS_TV
     // tvOS doesn't have a browser
     [dialog addAction:[UIAlertAction actionWithTitle:@"Help" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action){
-        [Utils launchUrl:@"https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting"];
+        [Utils launchUrl:troubleshootingUrl];
     }]];
 #endif
 }
