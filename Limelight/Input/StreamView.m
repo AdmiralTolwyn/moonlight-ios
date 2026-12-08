@@ -463,9 +463,7 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
             }
         }
         else {
-            LiSendKeyboardEvent(keyCode, KEY_ACTION_DOWN, 0);
-            usleep(50 * 1000);
-            LiSendKeyboardEvent(keyCode, KEY_ACTION_UP, 0);
+            [KeyboardSupport sendKeyCombination:@[@(keyCode)]];
         }
     }
 }

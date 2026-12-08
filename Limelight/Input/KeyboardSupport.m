@@ -429,6 +429,18 @@
     return event;
 }
 
++ (void)sendKeyCombination:(NSArray<NSNumber*>*)keyCodes {
+    // Sent without modifier flags, as the keyboard toolbar has always sent
+    // its keys, including the Ctrl, Alt and Windows keys it holds down
+    for (NSNumber* keyCode in keyCodes) {
+        LiSendKeyboardEvent([keyCode shortValue], KEY_ACTION_DOWN, 0);
+    }
+    usleep(50 * 1000);
+    for (NSNumber* keyCode in [keyCodes reverseObjectEnumerator]) {
+        LiSendKeyboardEvent([keyCode shortValue], KEY_ACTION_UP, 0);
+    }
+}
+
 + (void) addShiftModifier:(struct KeyEvent*)event {
     event->modifier = MODIFIER_SHIFT;
     event->modifierKeycode = 0x10;
