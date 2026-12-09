@@ -10,7 +10,8 @@
 /// Debug builds only: shows one SwiftUI screen with sample data, so it can be
 /// seen in the simulator without a PC. Launch with the argument pair
 /// `-MoonlightUIPreview <Screen>`, where Screen is `Pairing`, `Connecting`,
-/// `StreamMenu`, `StreamMenuQuit` (the stream menu asking to confirm Quit),
+/// `ConnectingWaiting` (connected, waiting for the first frame),
+/// `StreamMenuHandle` (the button that opens the stream menu), `StreamMenu`, `StreamMenuQuit` (the stream menu asking to confirm Quit),
 /// `Apps` (the app library), `AppsHidden` (the app library showing hidden
 /// apps), `Hosts` (the Computers list with the mockup's four hosts),
 /// `HostsWake` (its wake-sent, MAC-unknown and checking cards),

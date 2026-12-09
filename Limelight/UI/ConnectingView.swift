@@ -18,6 +18,10 @@ enum ConnectingStep: Int, CaseIterable {
     case startingApp
     case settingUpVideo
     case startingAudioAndInput
+    /// Connected, but no picture yet. The screen stays until the first frame
+    /// arrives, so a host that never sends one leaves the user here, with
+    /// Disconnect, rather than in front of a black stream.
+    case waitingForVideo
 }
 
 /// What the connecting screen shows.
@@ -73,7 +77,7 @@ final class ConnectingState: NSObject, ObservableObject {
 /// The screen shown while a stream starts: the app, where and how it streams,
 /// the connection steps, Cancel, and how to leave the stream later.
 ///
-/// It covers the stream view until the stream is running. Create it through
+/// It covers the stream view until the first frame of video arrives. Create it through
 /// `MoonlightUI.connectingViewController`.
 struct ConnectingView: View {
     @ObservedObject var state: ConnectingState
@@ -236,6 +240,8 @@ struct ConnectingView: View {
             return done ? "Set up video" : "Setting up video"
         case .startingAudioAndInput:
             return done ? "Started audio and input" : "Starting audio and input"
+        case .waitingForVideo:
+            return done ? "Video arrived" : "Waiting for video from \(state.hostName)"
         }
     }
 
@@ -260,7 +266,8 @@ struct ConnectingView: View {
 
     private var cancelButton: some View {
         Button(action: onCancel) {
-            Text("Cancel")
+            // Once connected, the button ends a stream rather than an attempt
+            Text(state.step == .waitingForVideo ? "Disconnect" : "Cancel")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.label)
                 .padding(.horizontal, 26)
@@ -281,10 +288,11 @@ struct ConnectingView: View {
                                                          lineJoin: .round))
                 .frame(width: 22, height: 22)
                 .accessibilityHidden(true)
-            // Once the stream runs, the left-edge swipe opens the stream menu
-            // (StreamFrameViewController's edgeSwiped). Until then it cancels,
+            // Once the stream runs, the button at the top (StreamMenuHandle)
+            // and the left-edge swipe (StreamFrameViewController's
+            // edgeSwiped) open the stream menu. Until then the swipe cancels,
             // like the Cancel button above.
-            Text("Tip: once the stream starts, swipe in from the left edge to open the stream menu.")
+            Text("Tip: once the stream starts, tap ••• at the top or swipe in from the left edge to open the stream menu.")
                 .font(.system(size: 14))
                 // 14 pt text on a 19 pt line, as in the mockup.
                 .lineSpacing(2)

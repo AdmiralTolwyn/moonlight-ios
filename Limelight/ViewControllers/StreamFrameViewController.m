@@ -48,9 +48,14 @@
     UILabel *_tipLabel;
     UIActivityIndicatorView *_spinner;
 #else
-    // The connecting screen, from viewDidLoad until the stream starts
+    // The connecting screen, from viewDidLoad until the stream is connected
+    // and its first frame has arrived, in either order
     ConnectingState *_connectingState;
     UIViewController *_connectingController;
+    BOOL _connectionStarted;
+    BOOL _videoShown;
+    // The button at the top that opens the stream menu, once the stream shows
+    StreamMenuHandle *_menuHandle;
     // The stream menu, while it is open
     StreamMenuState *_streamMenuState;
     UIViewController *_streamMenuController;
@@ -232,7 +237,7 @@
 }
 
 #if !TARGET_OS_TV
-// The connecting screen lists four steps. The connection reports its progress
+// The connecting screen lists five steps. The connection reports its progress
 // through StreamManager (launchStarting:) and the moonlight-common-c stage
 // callbacks (stageStarting:), which map onto the steps like this:
 //
@@ -247,7 +252,10 @@
 //     (name resolution and the audio, control and input initialisation) are
 //     local and take milliseconds, so they get no step of their own.
 //  4. Starting audio and input: STAGE_AUDIO_STREAM_START and
-//     STAGE_INPUT_STREAM_START, until connectionStarted removes the screen.
+//     STAGE_INPUT_STREAM_START, until connectionStarted.
+//  5. Waiting for video from <host>: from connectionStarted until the first
+//     frame (videoContentShown), which removes the screen. A frame can also
+//     arrive before connectionStarted; then this step never shows.
 static ConnectingStep connectingStepForStage(const char* stageName) {
     // The callbacks pass LiGetStageName()'s string; look its number up through
     // the same function rather than restating the names here
@@ -294,6 +302,40 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
     _connectingState = nil;
 }
 
+// Swaps the connecting screen for the stream once it is both connected and
+// showing video
+- (void)revealStreamIfReady {
+    if (!_connectionStarted || !_videoShown || _connectingController == nil) {
+        return;
+    }
+    
+    // Take the connecting screen away, so it stops taking touches meant for
+    // the stream
+    [self removeConnectingScreen];
+    
+    __weak StreamFrameViewController* weakSelf = self;
+    _menuHandle = [[StreamMenuHandle alloc] initWithOnTap:^{
+        [weakSelf openStreamMenuIfClosed];
+    }];
+    [self.view addSubview:_menuHandle];
+    [self keepStreamChromeOnTop];
+    [_menuHandle updatePosition];
+}
+
+// The statistics overlay goes under the views that cover the stream or float
+// over it; this restores that order after a view is added
+- (void)keepStreamChromeOnTop {
+    if (_menuHandle != nil) {
+        [self.view bringSubviewToFront:_menuHandle];
+    }
+    if (_connectingController != nil) {
+        [self.view bringSubviewToFront:_connectingController.view];
+    }
+    if (_streamMenuController != nil) {
+        [self.view bringSubviewToFront:_streamMenuController.view];
+    }
+}
+
 - (void)advanceConnectingScreenToStep:(ConnectingStep)step {
     // Progress only moves forward, whatever order callbacks arrive in
     if (step > _connectingState.step) {
@@ -329,6 +371,9 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
     if (_overlayView != nil) {
         _overlayView.center = CGPointMake(bounds.size.width / 2, _overlayView.frame.size.height / 2);
     }
+#if !TARGET_OS_TV
+    [_menuHandle updatePosition];
+#endif
 }
 
 - (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView {
@@ -409,10 +454,8 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
         [_overlayView setAlpha:0.5];
         [self.view addSubview:_overlayView];
 #if !TARGET_OS_TV
-        // Under the stream menu, when statistics are turned on from it
-        if (_streamMenuController != nil) {
-            [self.view insertSubview:_overlayView belowSubview:_streamMenuController.view];
-        }
+        // Under the stream menu, the connecting screen and the menu button
+        [self keepStreamChromeOnTop];
 #endif
     }
     
@@ -503,7 +546,13 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
         Log(LOG_I, @"User swiped to end stream");
         [self returnToMainFrame];
     }
-    else if (_streamMenuController == nil) {
+    else {
+        [self openStreamMenuIfClosed];
+    }
+}
+
+- (void)openStreamMenuIfClosed {
+    if (_streamMenuController == nil) {
         [self showStreamMenu];
     }
 }
@@ -659,9 +708,10 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
         self->_stageLabel.hidden = YES;
         self->_tipLabel.hidden = YES;
 #else
-        // Take the connecting screen away, so it stops taking touches
-        // meant for the stream
-        [self removeConnectingScreen];
+        // The connecting screen stays until video arrives too
+        self->_connectionStarted = YES;
+        [self advanceConnectingScreenToStep:ConnectingStepWaitingForVideo];
+        [self revealStreamIfReady];
 #endif
         
         [self->_streamView showOnScreenControls];
@@ -945,6 +995,12 @@ static ConnectingStep connectingStepForStage(const char* stageName) {
 - (void) videoContentShown {
 #if TARGET_OS_TV
     [_spinner stopAnimating];
+#else
+    // Called from the decoder on every IDR frame
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_videoShown = YES;
+        [self revealStreamIfReady];
+    });
 #endif
     [self.view setBackgroundColor:[UIColor blackColor]];
 }

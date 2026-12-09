@@ -38,6 +38,10 @@ static UIWindow* previewWindow;
 // The menu holds its delegate weakly
 static StreamMenuPreviewDelegate* streamMenuPreviewDelegate;
 
+// Lays the menu button out the way StreamFrameViewController does
+@interface StreamMenuHandlePreviewController : UIViewController
+@end
+
 // Stands in for MainFrameViewController behind the app library preview: the
 // switch changes the sample, the app actions are logged.
 @interface AppLibraryPreviewDelegate : NSObject <AppLibraryDelegate>
@@ -105,10 +109,11 @@ static SettingsController* settingsPreviewController;
             [ScreenPreview closePreview];
         }];
     }
-    if ([screen isEqualToString:@"Connecting"]) {
-        // One step done and one in progress. No box art, so the placeholder
-        // tile shows. The codec is shown although a real connection only
-        // learns it later, so the longest details line gets laid out.
+    if ([screen isEqualToString:@"Connecting"] || [screen isEqualToString:@"ConnectingWaiting"]) {
+        // One step done and one in progress, or connected and waiting for
+        // video. No box art, so the placeholder tile shows. The codec is
+        // shown although a real connection only learns it later, so the
+        // longest details line gets laid out.
         ConnectingState* state = [[ConnectingState alloc] initWithAppName:@"Desktop"
                                                                  hostName:@"GAMING-PC"
                                                                    boxArt:nil
@@ -116,7 +121,7 @@ static SettingsController* settingsPreviewController;
                                                                    height:2006
                                                                 frameRate:60
                                                                  resuming:NO];
-        state.step = ConnectingStepStartingApp;
+        state.step = [screen isEqualToString:@"ConnectingWaiting"] ? ConnectingStepWaitingForVideo : ConnectingStepStartingApp;
         state.codec = @"HEVC";
         UIViewController* connecting = [MoonlightUI connectingViewControllerWithState:state onCancel:^{
             [ScreenPreview closePreview];
@@ -125,6 +130,14 @@ static SettingsController* settingsPreviewController;
         // needs to cover the whole window the same way.
         connecting.modalPresentationStyle = UIModalPresentationFullScreen;
         return connecting;
+    }
+    if ([screen isEqualToString:@"StreamMenuHandle"]) {
+        // The menu button over a plain background standing in for the video.
+        // Its tap closes the preview, as no menu is wired up here.
+        UIViewController* stream = [[StreamMenuHandlePreviewController alloc] init];
+        stream.view.backgroundColor = [UIColor colorWithRed:0x1B / 255.0 green:0x24 / 255.0 blue:0x33 / 255.0 alpha:1];
+        stream.modalPresentationStyle = UIModalPresentationFullScreen;
+        return stream;
     }
     if ([screen isEqualToString:@"StreamMenu"] || [screen isEqualToString:@"StreamMenuQuit"]) {
         // Statistics on and Full controls, as in the mockup
@@ -446,6 +459,25 @@ static SettingsController* settingsPreviewController;
 
 - (void)computersOpenSetupHelp {
     Log(LOG_I, @"Computers preview: Setup help");
+}
+
+@end
+
+@implementation StreamMenuHandlePreviewController {
+    StreamMenuHandle* _handle;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    _handle = [[StreamMenuHandle alloc] initWithOnTap:^{
+        [ScreenPreview closePreview];
+    }];
+    [self.view addSubview:_handle];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [_handle updatePosition];
 }
 
 @end

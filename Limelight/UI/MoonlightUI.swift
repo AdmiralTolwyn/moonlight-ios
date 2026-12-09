@@ -47,11 +47,12 @@ final class MoonlightUI: NSObject {
     /// The connecting screen, showing `state`.
     ///
     /// The caller adds the returned controller as a child that covers its
-    /// stream view, and removes it once the stream is running. It is not
+    /// stream view, and removes it once the first frame arrives. It is not
     /// presented: a child leaves the caller's gesture recognisers (such as
     /// the left-edge swipe) working, and goes away without a dismissal.
     ///
-    /// - Parameter onCancel: Runs when Cancel is tapped.
+    /// - Parameter onCancel: Runs when Cancel is tapped, or Disconnect once
+    ///   connected and waiting for video.
     @objc(connectingViewControllerWithState:onCancel:)
     static func connectingViewController(state: ConnectingState,
                                          onCancel: @escaping () -> Void) -> UIViewController {
